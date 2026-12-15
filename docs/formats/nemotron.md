@@ -204,7 +204,7 @@ llama.cpp ships the Nano template as
 
 **Replay status.** The vLLM and SGLang mappings were replayed (below). The llama.cpp and Ollama mappings were read in
 source at the pins and are reported `supported`, but this corpus has **not yet been replayed** through either engine,
-so no result counts exist for them. mlx-lm (0.32.2) and transformers (5.23.0) were run on 2026-12-15 and report all 33
+so no result counts exist for them. mlx-lm (0.32.2) and transformers (5.23.0, and again 5.27.1) were run on 2026-12-15 and report all 33
 fixtures `unsupported`. No results snapshot for this family is committed under `results/` yet.
 
 **Official recommendations (model cards):**

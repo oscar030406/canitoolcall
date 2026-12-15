@@ -61,7 +61,7 @@ STRATEGIES = [s.id for s in DEFAULT_STRATEGIES]
 def test_registered_and_pinned() -> None:
     cls = adapter_class("transformers")
     assert cls is TransformersAdapter
-    assert cls.pinned_version == "5.23.0"
+    assert cls.pinned_version == "5.27.1"
 
 
 @pytest.mark.parametrize(("family", "repo"), sorted((f, r) for f, repos in FAMILY_REPOS.items() for r in repos))
@@ -213,7 +213,7 @@ def test_load_reads_the_template_at_the_pinned_revision_and_guards_the_tokenizer
 
 
 # --------------------------------------------------------------------------
-# engine tests (real transformers 5.23.0 in .venvs/transformers)
+# engine tests (real transformers 5.27.1 in .venvs/transformers)
 # --------------------------------------------------------------------------
 
 # Renders Gemma 4 assistant turns through the official chat template and prints
@@ -416,7 +416,7 @@ def test_gemma4_rendered_outputs_replay_correctly(engine_python_for: Path) -> No
             for sid, got in reply["streams"].items():
                 assert _decoded(got, strip=True) == want, (rec["id"], sid, got)
                 if rec["expected"]["reasoning_content"]:
-                    # Observed engine behaviour at 5.17.0 and 5.23.0 (whitespace-only, soft_pass):
+                    # Observed engine behaviour at 5.17.0, 5.23.0 and 5.27.1 (whitespace-only, soft_pass):
                     # ResponseParser's thinking ``region_chunk`` keeps the "\n" before
                     # ``<channel|>`` while its ``region_close`` value (and parse_response)
                     # strips it, so ``transformers serve`` streams a trailing newline.
@@ -460,6 +460,59 @@ def test_gemma4_truncated_call_is_an_outcome_not_a_harness_error(engine_python_f
     assert reply["ok"], reply.get("error")
     assert reply["supported"]
     assert set(reply["streams"]) == set(STRATEGIES)
+
+
+SPELLED_OUT = r"""
+import json, sys
+from transformers import AutoTokenizer
+from transformers.utils import logging
+
+logging.set_verbosity_error()
+tok = AutoTokenizer.from_pretrained(sys.argv[1], revision=sys.argv[2])
+ids = [i for piece in sys.argv[3:] for i in tok.encode(piece, add_special_tokens=False)]
+control = {i for i, t in tok.added_tokens_decoder.items() if t.special}
+print(json.dumps({"ids": ids, "text": tok.decode(ids), "control_ids": sorted(control.intersection(ids))}))
+"""
+
+
+@pytest.mark.engine("transformers")
+def test_gemma4_control_token_spelled_with_ordinary_tokens_stays_text(engine_python_for: Path) -> None:
+    """Since 5.25.0 ``serve`` gives the parser token ids, and so does the adapter: ``<|tool_call>``
+    only opens a call when it is the control token's id. As decoded text the same output parses as a call
+    (checked on 5.27.1 with ``parse_response(text, prefix=text)``)."""
+    pieces = ["Wrap calls in <|tool", "_call>call:f{}<tool", "_call|> like that."]
+    proc = subprocess.run(
+        [str(engine_python_for), "-c", SPELLED_OUT, GEMMA, GEMMA_REV, *pieces],
+        capture_output=True,
+        text=True,
+        env=_engine_env(),
+        timeout=300,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout.splitlines()[-1])
+    assert out["text"] == "".join(pieces) and out["control_ids"] == []
+    base = next(r for r in _render_gemma4(engine_python_for) if "no-call-content" in r["id"])
+    rec = {
+        **base,
+        "id": "gemma4/x-adapter-test-spelled-out-control-token",
+        "raw_output": out["text"],
+        "output_token_ids": out["ids"],
+        "expected": {"content": out["text"], "reasoning_content": None, "tool_calls": []},
+    }
+    w = Worker(engine_python_for)
+    try:
+        reply = w.ask({"op": "replay", "fixture": rec, "family": GEMMA4_FAMILY, "strategies": STRATEGIES})
+    finally:
+        w.close()
+    assert reply["ok"], reply.get("error")
+    want = {**rec["expected"], "exception": None}
+    assert _decoded(reply["nonstream"]) == want
+    assert set(reply["streams"]) == set(STRATEGIES), reply.get("skipped")
+    for sid, got in reply["streams"].items():
+        assert _decoded(got) == want, (sid, got)
+    assert "prefix=prompt_ids" in reply["parser_config"]["nonstream_entrypoint"]
+    assert "tokenizer=tokenizer" in reply["parser_config"]["stream_entrypoint"]
 
 
 def _corpus_gemma4() -> list[tuple[str, dict[str, Any]]]:

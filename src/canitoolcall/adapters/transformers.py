@@ -3,19 +3,22 @@
 in its ``tokenizer_config.json``.
 
 Owner: transformers adapter builder (see docs/DESIGN.md). Runs in
-``.venvs/transformers`` (transformers==5.23.0, jinja2, jmespath; no torch),
+``.venvs/transformers`` (transformers==5.27.1, jinja2, jmespath; no torch),
 built by ``scripts/engines/transformers.sh``.
 
-Entry points (transformers 5.23.0), called exactly as below:
+Entry points (transformers 5.27.1), called exactly as below:
 
-* non-streaming: ``tok.parse_response(output_ids, template, prefix=prompt_text, tools=tools)``
-  (``output_ids`` are decoded inside transformers, as ``transformers serve`` does)
-* streaming: ``ResponseParser(template, prefix=prompt_text, tools=tools)``;
-  ``initial_events``, then ``.feed(delta)`` once per id group, then ``.finalize()``.
-  Text deltas come from the Rust ``tokenizers.decoders.DecodeStream`` with
-  ``skip_special_tokens=False``, stepped one id at a time. That is the
-  detokenizer ``transformers serve`` uses when a response parser is active,
-  and it never splits a multi-byte character.
+* non-streaming: ``tok.parse_response(output_ids, template, prefix=prompt_ids, tools=tools)``,
+  as ``serve``'s ``parse_assistant_message`` calls it. Both arguments are token ids.
+* streaming: ``ResponseParser(template, prefix=prompt_ids, tools=tools, tokenizer=tok)``,
+  as ``serve``'s ``build_response_parser`` builds it; ``initial_events``, then
+  ``.feed(ids)`` once per id group (``serve``'s ``Detokenizer.put_token`` feeds one id
+  at a time), then ``.finalize()``.
+* In both, transformers decodes the ids itself (``chat_parsing.token_ids.TokenIdDecoder``,
+  a Rust ``DecodeStream`` with ``skip_special_tokens=False``). A control token only
+  matches a delimiter when it arrives as its own token id; the same spelling made of
+  ordinary tokens stays text. ``serve`` does this since 5.25.0; up to 5.24.1 it decoded
+  the prompt and the output to text first, and so did this adapter at the 5.23.0 pin.
 * Parser events become OpenAI deltas through transformers' own
   ``transformers.cli.serving.utils.response_events_to_chunks``. The
   non-streaming reasoning is the first field of transformers'
@@ -113,7 +116,7 @@ TEMPLATE_FILE = "tokenizer_config.json"
 
 SERVE_UTILS = "transformers.cli.serving.utils"
 """``transformers serve`` helpers reused for event -> delta translation and
-tool-call serialization (importable without torch in 5.23.0)."""
+tool-call serialization (importable without torch in 5.27.1)."""
 
 TEMPLATE_KEYS = frozenset({"chat_template", "response_template"})
 """``tokenizer_config.json`` keys that may differ between the template revision and the tokenizer pin."""
@@ -174,7 +177,7 @@ class _Loaded:
 
 class TransformersAdapter(Adapter):
     name: ClassVar[str] = "transformers"
-    pinned_version: ClassVar[str] = "5.23.0"
+    pinned_version: ClassVar[str] = "5.27.1"
     supports_text_deltas: ClassVar[bool] = True
     tokens_per_step: ClassVar[TokensPerStep] = "one"
     """``transformers serve`` streams from ``generate`` one sampled token at a time."""
@@ -267,8 +270,8 @@ class TransformersAdapter(Adapter):
         self._loaded[key] = loaded
         return loaded
 
-    def _prompt_text(self, st: _Loaded, raw: ReplayInput, tools: Sequence[ToolSpec]) -> str:
-        """Rendered prompt (``add_generation_prompt=True``), decoded like ``serve``'s ``_decode_prefix``."""
+    def _prompt(self, st: _Loaded, raw: ReplayInput, tools: Sequence[ToolSpec]) -> tuple[list[int], str]:
+        """Rendered prompt (``add_generation_prompt=True``): its token ids, and their decoded text."""
         kwargs: dict[str, Any] = {}
         if raw.thinking is not None:
             kwargs["enable_thinking"] = raw.thinking
@@ -288,7 +291,7 @@ class TransformersAdapter(Adapter):
                 f"rendered prompt does not end with the fixture's generation prompt {raw.generation_prompt!r}: "
                 f"...{prompt[-80:]!r}"
             )
-        return prompt
+        return ids, prompt
 
     # -- contract ------------------------------------------------------------
 
@@ -302,9 +305,11 @@ class TransformersAdapter(Adapter):
             "chat_template_sha256": st.chat_template_sha256,
             "tokenizer": f"{st.repo}@{st.revision}",
             "tokenizer_mode": "hf",
-            "nonstream_entrypoint": "tokenizer.parse_response(output_ids, template, prefix=prompt, tools=tools)",
-            "stream_entrypoint": "ResponseParser(template, prefix=prompt, tools=tools).feed/.finalize",
-            "stream_detokenizer": "tokenizers.decoders.DecodeStream(skip_special_tokens=False), one id per step",
+            "nonstream_entrypoint": "tokenizer.parse_response(output_ids, template, prefix=prompt_ids, tools=tools)",
+            "stream_entrypoint": (
+                "ResponseParser(template, prefix=prompt_ids, tools=tools, tokenizer=tokenizer).feed(ids)/.finalize"
+            ),
+            "stream_detokenizer": "transformers.utils.chat_parsing.token_ids.TokenIdDecoder (inside ResponseParser)",
             "stream_events": "transformers.cli.serving.utils.response_events_to_chunks",
             "tools_passed_to_parser": True,
             "prompt": {
@@ -323,13 +328,13 @@ class TransformersAdapter(Adapter):
 
     def parse(self, raw: ReplayInput, tools: Sequence[ToolSpec]) -> ParseResult:
         st = self._load(raw)
-        prompt = self._prompt_text(st, raw, tools)
+        prompt_ids, _ = self._prompt(st, raw, tools)
         ids = self.units(raw)
         _normalize_tool_call = _engine(SERVE_UTILS)._normalize_tool_call
         reasoning_fields = _engine("transformers.utils.chat_template_utils")._REASONING_FIELDS
 
         try:
-            msg = st.tok.parse_response(ids, st.template, prefix=prompt, tools=[dict(t) for t in tools] or None)
+            msg = st.tok.parse_response(ids, st.template, prefix=prompt_ids, tools=[dict(t) for t in tools] or None)
             calls = [_normalize_tool_call(v) for v in msg.get("tool_calls") or []]
         except Exception as e:  # engine outcome, not a harness error
             return ParseResult(exception=exception_text(e))
@@ -349,26 +354,27 @@ class TransformersAdapter(Adapter):
         return frozenset(ids)
 
     def parse_stream(self, raw: ReplayInput, chunks: Sequence[Sequence[int]], tools: Sequence[ToolSpec]) -> ParseResult:
-        """One ``feed`` per id group; the group's text comes from ``DecodeStream``, one id per step."""
-        DecodeStream = _engine("tokenizers.decoders").DecodeStream
-
+        """One ``feed`` of token ids per id group; transformers decodes them inside the parser."""
         st = self._load(raw)
-        decoder = DecodeStream([], skip_special_tokens=False)
-        rust_tok = st.tok._tokenizer
-
-        def deltas() -> Iterator[str]:
-            for group in chunks:
-                pieces = (decoder.step(rust_tok, int(i)) for i in group)
-                yield "".join(p for p in pieces if p is not None)
-
-        return self._stream(st, raw, deltas(), tools)
+        prompt_ids, _ = self._prompt(st, raw, tools)
+        return self._stream(st, prompt_ids, ([int(i) for i in group] for group in chunks), tools, tokenizer=st.tok)
 
     def parse_stream_text(self, raw: ReplayInput, deltas: Sequence[str], tools: Sequence[ToolSpec]) -> ParseResult:
-        """Synthetic ``char:<seed>`` stress path: raw text deltas fed straight to ``ResponseParser``."""
-        return self._stream(self._load(raw), raw, iter(deltas), tools)
+        """Synthetic ``char:<seed>`` stress path: raw text deltas fed to a text-mode ``ResponseParser``
+        (no ``tokenizer``), which ``serve`` no longer uses."""
+        st = self._load(raw)
+        _, prompt = self._prompt(st, raw, tools)
+        return self._stream(st, prompt, iter(deltas), tools)
 
-    def _stream(self, st: _Loaded, raw: ReplayInput, deltas: Iterator[str], tools: Sequence[ToolSpec]) -> ParseResult:
-        prompt = self._prompt_text(st, raw, tools)
+    def _stream(
+        self,
+        st: _Loaded,
+        prefix: list[int] | str,
+        deltas: Iterator[list[int]] | Iterator[str],
+        tools: Sequence[ToolSpec],
+        *,
+        tokenizer: Any = None,
+    ) -> ParseResult:
         serve = _engine(SERVE_UTILS)
         ResponseParser = _engine("transformers.utils.chat_parsing.response_parser").ResponseParser
 
@@ -385,10 +391,12 @@ class TransformersAdapter(Adapter):
                     acc.add_content(item)
 
         try:
-            parser = ResponseParser(st.template, prefix=prompt, tools=[dict(t) for t in tools] or None)
+            parser = ResponseParser(
+                st.template, prefix=prefix, tools=[dict(t) for t in tools] or None, tokenizer=tokenizer
+            )
             emit(parser.initial_events)
             for delta in deltas:
-                if delta:  # serve skips steps that decode to nothing (incomplete UTF-8)
+                if delta:
                     emit(parser.feed(delta))
             _msg, final_events = parser.finalize()
             emit(final_events)
