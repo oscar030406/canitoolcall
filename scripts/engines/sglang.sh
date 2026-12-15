@@ -16,21 +16,22 @@
 # worker with PYTHONPATH=<repo>/src. Nothing here is published anywhere.
 set -euo pipefail
 
-SGLANG_VERSION=0.5.23
+SGLANG_VERSION=1.0.0
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENGINE_DIR="$ROOT/.engines/sglang"
 SRC_DIR="$ENGINE_DIR/src"
 VENV="$ROOT/.venvs/sglang"
 PY="$VENV/bin/python"
 
-# Runtime deps of the modules the adapter imports. Versions that SGLang 0.5.23
+# Runtime deps of the modules the adapter imports. Versions that SGLang 1.0.0
 # pins in its wheel METADATA (Requires-Dist ==) are used exactly: tokenizer
 # behaviour depends on them (e.g. transformers/tokenizers decode). The smoke
 # test below fails if an installed version drifts from those pins. The rest
-# were validated on 2026-09-25 and re-checked with 0.5.23 on 2026-11-19 (CPU
-# torch is only imported transitively).
+# were validated on 2026-09-25, re-checked with 0.5.23 on 2026-11-19 and with
+# 1.0.0 on 2026-12-15 (CPU torch is only imported transitively). The pins
+# 1.0.0 shares with this list are the ones 0.5.23 had.
 DEPS=(
-  # pinned by sglang-0.5.23 METADATA
+  # pinned by sglang-1.0.0 METADATA
   "transformers==5.19.0" "tokenizers==0.23.2" "torch==2.14.1" "xgrammar==0.2.7"
   "openai==2.8.0" "blobfile==3.0.0" "compressed-tensors==0.18.0" "apache-tvm-ffi==0.1.11"
   "sentencepiece==0.2.1"
@@ -76,8 +77,8 @@ else:
   )
   # Digests committed here, so a compromised index cannot swap the wheel.
   case "$wheel_name" in
-    sglang-0.5.23-cp312-cp312-manylinux_2_34_aarch64.whl) pinned=2d538a89a6e7b1b0707e2ab7f8edef4af6a7beb5da661f9a231cddcdf5308417 ;;
-    sglang-0.5.23-cp312-cp312-manylinux_2_34_x86_64.whl) pinned=8d257a319395b322bb1be327d05e5528859358153c8563b04c0a4a3c8af164b6 ;;
+    sglang-1.0.0-cp312-cp312-manylinux_2_34_aarch64.whl) pinned=c5578649fe2bf628cfc566886a53af5464b964cb42cacfdd4e8fe3580a38b6d2 ;;
+    sglang-1.0.0-cp312-cp312-manylinux_2_34_x86_64.whl) pinned=b4a3d63c0ec9ff3fe67bcf3f2cdf981e310ee31204ecf16c356a4b8b8412f47c ;;
     *) echo "no committed sha256 for $wheel_name" >&2; exit 1 ;;
   esac
   if [ "$pinned" != "$wheel_sha" ]; then
