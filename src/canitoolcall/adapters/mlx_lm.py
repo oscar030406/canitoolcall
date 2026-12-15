@@ -120,9 +120,9 @@ NO_TEMPLATE: frozenset[str] = frozenset(
 
 NOT_WIRED: dict[str, str] = {
     "nemotron": (
-        "mlx-lm 0.32.2 is not wired up or replayed for the nemotron family yet: read statically, its template "
-        "inference (mlx_lm/tokenizer_utils.py#L647-L652, _infer_tool_parser) appears to select qwen3_coder for "
-        "the five reference templates, but mlx-lm was not run on them"
+        "mlx-lm 0.32.2 is not wired up or replayed for the nemotron family yet: its template inference "
+        "(mlx_lm/tokenizer_utils.py#L647-L652, _infer_tool_parser) selects qwen3_coder for the five reference "
+        "templates (run on 2026-12-15), but the corpus was not replayed through it"
     ),
 }
 """Families with no ``FAMILY_PARSERS`` entry for which "no tool parser" would be untrue; the reason says why."""
