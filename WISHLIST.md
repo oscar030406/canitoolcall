@@ -29,10 +29,10 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 | Item | Size | What done looks like |
 |---|---|---|
 | New family: MiniMax M3 ([#4](https://github.com/redd34/canitoolcall/issues/4)) | M | M2.x landed as `minimax`. Left: M3's `]<]minimax[>[<tool_call>` format as its own family (or an extension), with the same deliverables, and replaying `minimax` on llama.cpp and Ollama. |
-| New family: NVIDIA Nemotron 3 / 3.5 ([#5](https://github.com/redd34/canitoolcall/issues/5)) | M | Same. |
 | llama.cpp: Llama 4 fixtures with an authoritative chat template ([#6](https://github.com/redd34/canitoolcall/issues/6)) | M | The Llama 4 fixtures run as supported on llama.cpp. |
 | Ollama: the legacy template tools parser ([#8](https://github.com/redd34/canitoolcall/issues/8)) | L | The 227 fixtures that are `unsupported` on Ollama in the 2026-11-15 snapshot are replayed through the template parser. |
 | Ollama and llama.cpp fix-PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) | L | Landed in [#33](https://github.com/redd34/canitoolcall/pull/33) (0.2.0). Still wanted: the first real llama.cpp replay recorded on the issue. |
+| Nemotron on llama.cpp and Ollama ([#5](https://github.com/redd34/canitoolcall/issues/5)) | S | The `nemotron` mappings for both engines were read in source and never replayed. Build the two engines, run `canitoolcall run --engine llamacpp --family nemotron` and `--engine ollama`, and post the counts on the issue. Also wanted: wire the mlx-lm adapter (it infers `qwen3_coder` for all five templates) and replay it. |
 | Probe recipes for local runtimes (*no issue yet*) | S each | One short, tested page per runtime showing `probe` against its OpenAI-compatible server: LM Studio, mlx-lm, llama-cpp-python, KoboldCpp, Jan, TabbyAPI. Paste the real output and the runtime version; a runtime you could not run is not a recipe. |
 | Demo patch: the pytest plugin vendored into an engine's test suite ([#28](https://github.com/redd34/canitoolcall/issues/28)) | M | A prepared patch, not sent upstream. |
 

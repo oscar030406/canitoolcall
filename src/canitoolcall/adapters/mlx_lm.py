@@ -118,6 +118,15 @@ NO_TEMPLATE: frozenset[str] = frozenset(
 )
 """Mistral reference repos with no HF chat template: mlx-lm infers no parser for them."""
 
+NOT_WIRED: dict[str, str] = {
+    "nemotron": (
+        "mlx-lm 0.32.2 is not wired up or replayed for the nemotron family yet: its template inference "
+        "(mlx_lm/tokenizer_utils.py#L647-L652, _infer_tool_parser) selects qwen3_coder for the five reference "
+        "templates (run on 2026-12-15), but the corpus was not replayed through it"
+    ),
+}
+"""Families with no ``FAMILY_PARSERS`` entry for which "no tool parser" would be untrue; the reason says why."""
+
 TOKENIZER_FILES: tuple[str, ...] = (
     "config.json",
     "generation_config.json",
@@ -307,6 +316,8 @@ class MlxLmAdapter(Adapter):
                 "(mlx_lm.tokenizer_utils._infer_tool_parser), so mlx_lm.server returns calls as content",
             )
         if models is None:
+            if family in NOT_WIRED:
+                return Support(False, NOT_WIRED[family])
             return Support(
                 False,
                 f"mlx-lm 0.32.2 has no tool parser for the {family} format "
