@@ -45,6 +45,8 @@ DEPS=(
   # needed by sglang.srt.managers.detokenizer_manager / serving_chat imports
   "setproctitle==1.3.7" "dill==0.4.1" "gguf==0.19.0"
   "fastapi==0.141.1" "uvloop==0.22.1" "uvicorn==0.54.0" "einops==0.8.2" "jsonschema==4.26.0"
+  # new in 1.0.0: serving_chat imports multimodal/cache/digest.py, which hashes with blake3
+  "blake3==1.0.12"
   # get_tokenizer loads bare-tekken Mistral checkpoints via mistral-common (sglang: >=1.11.5)
   "mistral-common==1.12.0"
 )

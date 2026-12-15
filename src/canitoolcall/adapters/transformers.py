@@ -19,6 +19,9 @@ Entry points (transformers 5.27.1), called exactly as below:
   matches a delimiter when it arrives as its own token id; the same spelling made of
   ordinary tokens stays text. ``serve`` does this since 5.25.0; up to 5.24.1 it decoded
   the prompt and the output to text first, and so did this adapter at the 5.23.0 pin.
+  The opt-in synthetic ``char:<seed>`` strategies are the exception: they feed text
+  deltas to a text-mode ``ResponseParser``, where a spelled-out control token still
+  matches (``parser_config`` records that entry point as ``char_stream_entrypoint``).
 * Parser events become OpenAI deltas through transformers' own
   ``transformers.cli.serving.utils.response_events_to_chunks``. The
   non-streaming reasoning is the first field of transformers'
@@ -310,6 +313,10 @@ class TransformersAdapter(Adapter):
                 "ResponseParser(template, prefix=prompt_ids, tools=tools, tokenizer=tokenizer).feed(ids)/.finalize"
             ),
             "stream_detokenizer": "transformers.utils.chat_parsing.token_ids.TokenIdDecoder (inside ResponseParser)",
+            "char_stream_entrypoint": (
+                "ResponseParser(template, prefix=prompt_text, tools=tools).feed(text)/.finalize"
+                " (text mode, char:* strategies only; serve stopped using it in 5.25.0)"
+            ),
             "stream_events": "transformers.cli.serving.utils.response_events_to_chunks",
             "tools_passed_to_parser": True,
             "prompt": {

@@ -427,7 +427,7 @@ def test_gemma4_rendered_outputs_replay_correctly(engine_python_for: Path) -> No
 
 @pytest.mark.engine("transformers")
 def test_gemma4_synthetic_char_stream(engine_python_for: Path) -> None:
-    """``char:<seed>`` feeds raw text deltas (splitting special tokens) to the same parser."""
+    """``char:<seed>`` feeds raw text deltas (splitting special tokens) to a text-mode ``ResponseParser``."""
     rec = next(r for r in _render_gemma4(engine_python_for) if "parallel" in r["id"])
     w = Worker(engine_python_for)
     try:
@@ -478,8 +478,8 @@ print(json.dumps({"ids": ids, "text": tok.decode(ids), "control_ids": sorted(con
 @pytest.mark.engine("transformers")
 def test_gemma4_control_token_spelled_with_ordinary_tokens_stays_text(engine_python_for: Path) -> None:
     """Since 5.25.0 ``serve`` gives the parser token ids, and so does the adapter: ``<|tool_call>``
-    only opens a call when it is the control token's id. As decoded text the same output parses as a call
-    (checked on 5.27.1 with ``parse_response(text, prefix=text)``)."""
+    only opens a call when it is the control token's id. As decoded text the same output parses as a call,
+    which the text-mode ``char:0`` replay below shows."""
     pieces = ["Wrap calls in <|tool", "_call>call:f{}<tool", "_call|> like that."]
     proc = subprocess.run(
         [str(engine_python_for), "-c", SPELLED_OUT, GEMMA, GEMMA_REV, *pieces],
@@ -503,9 +503,13 @@ def test_gemma4_control_token_spelled_with_ordinary_tokens_stays_text(engine_pyt
     w = Worker(engine_python_for)
     try:
         reply = w.ask({"op": "replay", "fixture": rec, "family": GEMMA4_FAMILY, "strategies": STRATEGIES})
+        text_mode = w.ask({"op": "replay", "fixture": rec, "family": GEMMA4_FAMILY, "strategies": ["char:0"]})
     finally:
         w.close()
     assert reply["ok"], reply.get("error")
+    # The contrast: the text-mode parser (char:* only) does take the spelled-out marker for a call.
+    assert text_mode["ok"], text_mode.get("error")
+    assert [c["name"] for c in text_mode["streams"]["char:0"]["tool_calls"]] == ["f"], text_mode["streams"]
     want = {**rec["expected"], "exception": None}
     assert _decoded(reply["nonstream"]) == want
     assert set(reply["streams"]) == set(STRATEGIES), reply.get("skipped")
