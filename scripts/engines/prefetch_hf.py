@@ -55,7 +55,8 @@ ALLOW = [
 ]
 ADAPTER_TEST_PINS = [
     # tests/adapters/test_sglang.py and test_vllm.py render a tool-call turn through these templates
-    # at test time; no fixture or adapter pin names them (Kimi-K2-Instruct is in REMOTE_CODE_ALLOWLIST).
+    # at test time; no family.json reference model or fixture tokenizer pin names them
+    # (Kimi-K2-Instruct is in REMOTE_CODE_ALLOWLIST).
     ("zai-org/GLM-4.5-Air", "a24ceef6ce4f3536971efe9b778bdaa1bab18daa"),
 ]
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
