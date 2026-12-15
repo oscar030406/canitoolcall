@@ -30,7 +30,7 @@ import pytest
 
 from canitoolcall.adapters import adapter_class
 from canitoolcall.adapters import transformers as transformers_adapter
-from canitoolcall.adapters.base import ReplayInput
+from canitoolcall.adapters.base import REMOTE_CODE_ALLOWLIST, ReplayInput
 from canitoolcall.adapters.transformers import (
     FAMILY_REPOS,
     PINNED_REPOS,
@@ -157,6 +157,10 @@ def test_prefetch_hf_covers_the_adapters_pinned_revisions() -> None:
     pins = prefetch_hf.pins()
     assert set(PINNED_REPOS.items()) <= set(pins)
     assert (QWEN38, QWEN38_FIXTURE_REV) in pins
+    assert set(REMOTE_CODE_ALLOWLIST) <= set(pins)
+    assert ("moonshotai/Kimi-K2-Instruct", "fd1984e2b7a3350dbf7305fe73a4ede25c14de50") in pins
+    assert set(prefetch_hf.ADAPTER_TEST_PINS) <= set(pins)
+    assert ("zai-org/GLM-4.5-Air", "a24ceef6ce4f3536971efe9b778bdaa1bab18daa") in pins
     assert {"tokenizer.json", "tokenizer_config.json"} <= set(prefetch_hf.ALLOW)
 
 
