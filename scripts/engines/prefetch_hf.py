@@ -3,8 +3,9 @@
 Downloads, at the pinned revisions, the files adapters read (never weights) for
 every ``family.json`` reference model, its declared mirror, every fixture
 ``tokenizer`` pin, and the transformers adapter's ``PINNED_REPOS`` (the revisions
-it reads ``response_template`` from), the reviewed remote-code pins and the adapter tests' own render pins. Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md
-adapter rule 10), so bulk runs never hit Hub rate limits. Repository code
+it reads ``response_template`` from), the reviewed remote-code pins and the adapter tests' own
+render pins. Afterwards replays can run with ``HF_HUB_OFFLINE=1`` (DESIGN.md adapter rule 10),
+so bulk runs never hit Hub rate limits. Repository code
 (``tokenization_*.py``, ``configuration_*.py`` and the sibling modules they import
 relatively, as transformers loads them) is fetched only for the reviewed pins in
 ``canitoolcall.adapters.base.REMOTE_CODE_ALLOWLIST``. Set ``HF_TOKEN`` to raise
