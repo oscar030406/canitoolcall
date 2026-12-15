@@ -304,6 +304,7 @@ The shared part of every report is: "Found by canitoolcall (https://github.com/r
 - **Input:** the official `encoding_dsv32.py` render of `write_file(content="if a < b and c > d:\n    print(...)  # tab\there\n")`.
 - **Observed:** the value ends at `...# tab\there`, without the final `\n`. With one token per delta, `content: "\n\n\n"` also appears. File contents written by agents are silently altered.
 - **Scope:** 2 fixtures, `deepseek/v32-unescaped-string-value` and `deepseek/v4-unescaped-string-value`.
+- **On 0.5.23 (replayed 2026-12-15):** `deepseek/v4-unescaped-string-value` passes, because V4 output now goes through deepseek-recipe. `deepseek/v32-unescaped-string-value` still fails the same way. Re-scope the report to V3.2 before filing.
 - **Title:** `[Bug] DeepSeek V3.2/V4 DSML detector strips trailing newlines from string="true" parameter values`
 
 #### S6. Marker text inside argument strings breaks the parse
