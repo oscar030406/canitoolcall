@@ -184,6 +184,10 @@ class Renderer:
         self, history: list[dict[str, Any]], assistant: dict[str, Any], tools: list[dict[str, Any]], thinking: bool
     ) -> tuple[list[int], str]:
         kw: dict[str, Any] = {"thinking": thinking} if self.v.key == "v31" else {}
+        # transformers >= 5.23 drops None-valued message keys before rendering, and these templates index
+        # message['content'] unguarded. An empty string renders the same bytes as None did (--check proves it).
+        history = [{**m, "content": ""} if m.get("content") is None else m for m in history]
+        assistant = {**assistant, "content": ""} if assistant.get("content") is None else assistant
 
         def ids(msgs: list[dict[str, Any]], gen: bool) -> list[int]:
             out = self.tok.apply_chat_template(msgs, tools=tools, add_generation_prompt=gen, tokenize=True, **kw)
