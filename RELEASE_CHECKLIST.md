@@ -149,7 +149,7 @@ Order matters. Engine maintainers hear about each finding first, then the public
 These drafts are pre-filled from the committed snapshot `results/2026-09-25/` and from direct re-runs on 2026-09-26. Every "observed" value below came from running the pinned engine's own parser code. None of it was written by hand.
 
 Before filing any of them:
-1. Re-check against the engine's **latest** release or main. The pins are vLLM 0.34.0, SGLang 0.5.20, llama.cpp `a25c9865`, Ollama `7af39318` and transformers 5.17.0.
+1. Re-check against the engine's **latest** release or main. The pins are vLLM 0.34.0, SGLang 0.5.23, llama.cpp `a25c9865`, Ollama `7af39318` and transformers 5.23.0. The observations in the drafts were made on the versions each draft names (7.5: transformers 5.17.0), not on these pins.
 2. Search the tracker for duplicates.
 3. Link fixtures as `https://github.com/redd34/canitoolcall/blob/main/fixtures/<family>/<file>.jsonl`.
 4. Where a direct repro script exists, lead with it: it uses only the engine's own API.
@@ -304,6 +304,7 @@ The shared part of every report is: "Found by canitoolcall (https://github.com/r
 - **Input:** the official `encoding_dsv32.py` render of `write_file(content="if a < b and c > d:\n    print(...)  # tab\there\n")`.
 - **Observed:** the value ends at `...# tab\there`, without the final `\n`. With one token per delta, `content: "\n\n\n"` also appears. File contents written by agents are silently altered.
 - **Scope:** 2 fixtures, `deepseek/v32-unescaped-string-value` and `deepseek/v4-unescaped-string-value`.
+- **On 0.5.23 (replayed 2026-12-15):** `deepseek/v4-unescaped-string-value` passes, because V4 output now goes through deepseek-recipe. `deepseek/v32-unescaped-string-value` still fails the same way. Re-scope the report to V3.2 before filing.
 - **Title:** `[Bug] DeepSeek V3.2/V4 DSML detector strips trailing newlines from string="true" parameter values`
 
 #### S6. Marker text inside argument strings breaks the parse
@@ -313,7 +314,7 @@ The shared part of every report is: "Found by canitoolcall (https://github.com/r
 - **Title:** `[Bug] Streaming tool-call parsing breaks when an argument string contains the format's own markers`
 
 #### Known upstream
-- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20. They are currently triaged in the `sglang-other` bucket. Confirm them, then comment.
+- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20 and 0.5.23. They are currently triaged in the `sglang-other` bucket. Confirm them, then comment.
 
 ### 7.3 llama.cpp (`a25c9865`)
 

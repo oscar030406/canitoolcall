@@ -19,10 +19,10 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 | Item | Size | What done looks like |
 |---|---|---|
 | Triage the 14 fixtures in `sglang-other` ([#24](https://github.com/redd34/canitoolcall/issues/24)) | M | Each fixture is in a finding with a one-line summary and a repro command; `triage.py` regenerates `triage.jsonl` byte for byte. [#13](https://github.com/redd34/canitoolcall/pull/13) and [#23](https://github.com/redd34/canitoolcall/issues/23) are good models of the result. |
-| Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | A short doc page with tested commands and the key-safety notes. |
+| Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | The page is written: [`docs/probing-providers.md`](docs/probing-providers.md). Still wanted: one of its commands run against a live account, with the result posted on the issue. |
 | Verify vllm#58829 against the llama fixtures ([#16](https://github.com/redd34/canitoolcall/issues/16)) | S | The verifier output, base and head SHAs, OS, and the supported/unsupported split posted on the issue. |
 | Spec: how generation ended, and fixtures that assume an ignored stop token ([#9](https://github.com/redd34/canitoolcall/issues/9)) | M | The fields landed in [#38](https://github.com/redd34/canitoolcall/pull/38) (spec 0.2). Left: whatever #9 still lists after that first PR. |
-| Native Windows paths (*no issue yet*) | S | `.venvs/<engine>/bin/python` is hard-coded in `adapters/__init__.py` and `verify_upstream_pr.py`; use `Scripts\python.exe` on Windows. Needs a Windows run to confirm. |
+| Native Windows paths: confirm on Windows (*no issue yet*) | S | The code now looks for `.venvs/<engine>\Scripts\python.exe` on Windows (`venv_python` in `adapters/__init__.py`, also used by `verify_upstream_pr.py`), tested only by faking `os.name`. It has not been run on Windows. Left: a real native Windows run (`uv run pytest`, then `canitoolcall engines` and a replay with an engine venv), with the output posted in an issue. |
 
 ## Next: wider coverage
 
@@ -31,7 +31,6 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 | New family: MiniMax M3 ([#4](https://github.com/redd34/canitoolcall/issues/4)) | M | M2.x landed as `minimax`. Left: M3's `]<]minimax[>[<tool_call>` format as its own family (or an extension), with the same deliverables, and replaying `minimax` on llama.cpp and Ollama. |
 | llama.cpp: Llama 4 fixtures with an authoritative chat template ([#6](https://github.com/redd34/canitoolcall/issues/6)) | M | The Llama 4 fixtures run as supported on llama.cpp. |
 | Ollama: the legacy template tools parser ([#8](https://github.com/redd34/canitoolcall/issues/8)) | L | The 227 fixtures that are `unsupported` on Ollama in the 2026-11-15 snapshot are replayed through the template parser. |
-| SGLang: DeepSeek V4.1 ([#7](https://github.com/redd34/canitoolcall/issues/7)) | S | Blocked until an SGLang release contains sglang#39665; then one `ParserRule` and a replay. |
 | Ollama and llama.cpp fix-PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) | L | Landed in [#33](https://github.com/redd34/canitoolcall/pull/33) (0.2.0). Still wanted: the first real llama.cpp replay recorded on the issue. |
 | Probe recipes for local runtimes (*no issue yet*) | S each | One short, tested page per runtime showing `probe` against its OpenAI-compatible server: LM Studio, mlx-lm, llama-cpp-python, KoboldCpp, Jan, TabbyAPI. Paste the real output and the runtime version; a runtime you could not run is not a recipe. |
 | Demo patch: the pytest plugin vendored into an engine's test suite ([#28](https://github.com/redd34/canitoolcall/issues/28)) | M | A prepared patch, not sent upstream. |
