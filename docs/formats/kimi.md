@@ -96,10 +96,10 @@ Note that K3 **re-used ids 163586–163588**. In K2 they were `<|im_end|>`, `<|i
 
 ## Engine parser mapping
 
-| Sub-format | vLLM v0.34.0 tool / reasoning | SGLang v0.5.23 tool / reasoning |
+| Sub-format | vLLM v0.34.0 tool / reasoning | SGLang v1.0.0 tool / reasoning |
 |---|---|---|
 | K2.x | `kimi_k2` (`KimiK2ToolParser` → `vllm/parser/kimi_k2.py`, `_TOOL_ID_RE = r"(?P<id>.+:\d+)"`) / `kimi_k2` | `kimi_k2` (`KimiK2Detector`) / `kimi_k2` (also `kimi` for the older Kimi-VL/1.5 `◁think▷` style) |
-| K3 | `kimi_k3` (`KimiK3ToolParser`) / `kimi_k3` | `kimi_k3` (`KimiK3Detector`, with structural-tag support in `kimik3_structural_tag.py`) / `kimi_k3` |
+| K3 | `kimi_k3` (`KimiK3ToolParser`) / `kimi_k3` | `kimi_k3` (`KimiK3Detector`, with structural-tag support in `kimik3_structural_tag.py`) / `kimi_k3`. Since v1.0.0 the detector streams a call as it arrives (name, then argument fragments: [`_stream_calls`, `kimik3_detector.py` L214](https://github.com/sgl-project/sglang/blob/168f85b3a1d85935da845cef2dd7fdd777329db1/python/sglang/srt/function_call/kimik3_detector.py#L214)); v0.5.23 streamed only complete calls. A call cut by `max_tokens` therefore reaches a streaming client as a name with unfinished arguments (the server keeps `finish_reason: "length"` and marks the call incomplete, `incomplete_tool_call_indices`), while non-streaming returns no call: `kimi/k3-truncated-inside-argument` and `kimi/k3-vllm-call-thinking-disabled-cut-before-inner-close` passed on v0.5.23 and fail on v1.0.0 (replayed 2026-12-15). The K3 chat encoding also brings its own stream shape (`kimi_k3_wire.py`: a tool call opens with empty arguments). |
 | (related) | `k2_horizon` | `k2_horizon` (`K2V3Detector`) |
 
 Other engines:

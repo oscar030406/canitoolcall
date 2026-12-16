@@ -1,16 +1,19 @@
 """SGLang adapter: replays fixtures through SGLang's real serving-layer code.
 
 Runs inside ``.venvs/sglang`` (built by ``scripts/engines/sglang.sh``: the
-SGLang 0.5.23 cp312 manylinux wheel unzipped under ``.engines/sglang/`` and
+SGLang 1.0.0 cp312 manylinux wheel unzipped under ``.engines/sglang/`` and
 added through a ``.pth`` file). This module imports only the standard library
 at module level; every SGLang import happens inside methods.
 
-What runs is SGLang's own code, pinned to 0.5.23, in the order the OpenAI
+What runs is SGLang's own code, pinned to 1.0.0, in the order the OpenAI
 server runs it for ``/v1/chat/completions``:
 
 1. **Detokenization.** Token-id groups become text with
-   ``DetokenizerManager._decode_batch_token_id_output``: SGLang's incremental
-   detokenizer, which keeps a 5-token surrogate prefix, holds back incomplete
+   ``DetokenizerManager._update_detokenize_states`` and
+   ``_decode_batch_token_id_output``: SGLang's incremental detokenizer
+   (``incremental_detokenize.py``). The first step carries the request's
+   ``DetokenizeHeader`` (the 5-token prompt tail and the decode flags), as the
+   scheduler's output streamer sends it; it holds back incomplete
    UTF-8, and trims the matched stop token at finish (keeping ``<|call|>``
    when the tool-call parser is ``gpt-oss``, and the parser's tool-call
    closing tokens, ``tool_close_token_ids``). The request's
@@ -24,14 +27,18 @@ server runs it for ``/v1/chat/completions``:
 3. **Then tool calls** on the normal text. Non-streaming:
    ``OpenAIServingChat._process_tool_calls`` (``has_tool_call`` +
    ``parse_non_stream``). Streaming: ``_process_reasoning_stream`` and
-   ``_process_tool_call_stream`` per step (``parse_stream_chunk``, with
+   ``_process_tool_call_stream`` per step (``parse_stream_segments``, with
    ``parse_stream_end`` on the finishing step), then
    ``_check_for_unstreamed_tool_args``. The SSE chunks the server would send
    are decoded and accumulated OpenAI-client style. Tool parsing is skipped
    once ``_answer_started`` (only response-template reasoning parsers set it).
+   Both calls get the response's wire (``chat_wire.new_response``): OpenAI's
+   shape, except for Kimi-K3, whose encoding adapter (``serving_kimi_k3.py``,
+   input side only) brings ``KimiK3ChatWire``: a tool call opens with empty
+   arguments and the arguments follow in a chunk of their own.
 
 **Chat encoding output adapters.** When ``_build_chat_encoding_adapter`` gives
-the serving layer an output adapter (0.5.23: the ``deepseekv4``/``deepseekv41``
+the serving layer an output adapter (1.0.0: the ``deepseekv4``/``deepseekv41``
 parsers, via ``serving_deepseek_recipe.py``), the server skips steps 2 and 3:
 the output token ids go to ``parse_chat_response`` (non-streaming) or
 ``stream_chat_chunks`` per step (streaming). Those models have no text-delta
@@ -67,6 +74,7 @@ import asyncio
 import hashlib
 import importlib
 import json
+from array import array
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -107,12 +115,13 @@ class ParserRule:
 PARSERS: dict[str, tuple[ParserRule, ...]] = {
     # First matching rule wins. Every name is checked against
     # FunctionCallParser.ToolCallParserEnum / ReasoningParser.DetectorMap of
-    # SGLang 0.5.23 by tests/adapters/test_sglang.py.
+    # SGLang 1.0.0 by tests/adapters/test_sglang.py.
     "qwen3-hermes": (
-        # qwen25 == the "qwen" detector SGLang's template auto-detection picks.
-        ParserRule("Qwen2.5", "qwen25", None),
-        ParserRule("Instruct-2507", "qwen25", None),  # non-thinking Qwen3 update
-        ParserRule("*", "qwen25", "qwen3"),  # hybrid and Thinking-2507 (template forces reasoning)
+        # "qwen" (Qwen25Detector) is what SGLang's template auto-detection picks. 1.0.0 removed its
+        # alias "qwen25" (arg_groups/choices.py REMOVED_CHOICES).
+        ParserRule("Qwen2.5", "qwen", None),
+        ParserRule("Instruct-2507", "qwen", None),  # non-thinking Qwen3 update
+        ParserRule("*", "qwen", "qwen3"),  # hybrid and Thinking-2507 (template forces reasoning)
     ),
     "qwen3-xml": (
         ParserRule("Qwen3-Coder", "qwen3_coder", None),
@@ -133,8 +142,10 @@ PARSERS: dict[str, tuple[ParserRule, ...]] = {
         ParserRule("Kimi-K2", "kimi_k2", "kimi_k2"),  # K2-Thinking, K2.5, K2.6
     ),
     "glm": (
-        ParserRule("GLM-4.5", "glm45", "glm45"),
-        ParserRule("GLM-4.6", "glm45", "glm45"),
+        # 1.0.0 removed the tool-call parser name "glm45" in favour of "glm" (same Glm4MoeDetector);
+        # the reasoning parser is still called "glm45".
+        ParserRule("GLM-4.5", "glm", "glm45"),
+        ParserRule("GLM-4.6", "glm", "glm45"),
         ParserRule("GLM-4.7", "glm47", "glm45"),
         ParserRule("GLM-5", "glm47", "glm45"),
     ),
@@ -283,7 +294,7 @@ class _Replay:
 
 class SglangAdapter(Adapter):
     name: ClassVar[str] = "sglang"
-    pinned_version: ClassVar[str] = "0.5.23"
+    pinned_version: ClassVar[str] = "1.0.0"
     supports_text_deltas: ClassVar[bool] = True
 
     def __init__(self) -> None:
@@ -399,7 +410,7 @@ class SglangAdapter(Adapter):
                 "repo": ctx.tokenizer_repo,
                 "revision": ctx.tokenizer_revision,
                 "class": type(ctx.tokenizer).__name__,
-                "loader": "sglang.srt.utils.hf_transformers_utils.get_tokenizer(revision=, tokenizer_revision=)",
+                "loader": "sglang.srt.hf_transformers.get_tokenizer(revision=, tokenizer_revision=)",
                 "trust_remote_code": trusts_remote_code(ctx.tokenizer_repo, ctx.tokenizer_revision),
             },
             "tokenizer_mode": raw.tokenizer_mode,
@@ -416,6 +427,7 @@ class SglangAdapter(Adapter):
             "template_reasoning_config": repr(ctx.reasoning_config) if ctx.reasoning_config is not None else None,
             "chat_encoding_spec": srv.chat_encoding_spec,
             "output_adapter": type(srv._encoding_output()).__name__ if srv._encoding_output() else None,
+            "chat_wire": type(srv.chat_wire).__name__,
             "thinking": raw.thinking,
             "chat_template_kwargs": req.chat_template_kwargs,
             "reasoning_effort": req.reasoning_effort,
@@ -427,7 +439,7 @@ class SglangAdapter(Adapter):
             "skip_special_tokens": rp.sampling["skip_special_tokens"],
             "spaces_between_special_tokens": rp.sampling["spaces_between_special_tokens"],
             "no_stop_trim": bool(rp.sampling["no_stop_trim"]),
-            "detokenizer": "DetokenizerManager._decode_batch_token_id_output",
+            "detokenizer": "DetokenizerManager._update_detokenize_states + _decode_batch_token_id_output",
             "prompt_tail": {"source": rp.prompt_tail_source, "ids": rp.prompt_tail},
             "stop": {
                 "token": rp.stop.token,
@@ -509,7 +521,7 @@ class SglangAdapter(Adapter):
         if key in self._contexts:
             return self._contexts[key]
         self.version()  # AdapterUnavailable if SGLang is missing
-        get_tokenizer = _mod("sglang.srt.utils.hf_transformers_utils").get_tokenizer
+        get_tokenizer = _mod("sglang.srt.hf_transformers").get_tokenizer
         td = _mod("sglang.srt.parser.template_detection")
         # The server passes only ``revision=`` (``--revision``); its post-load
         # fixes (e.g. _fix_v5_tokenizer_components, which restores DeepSeek's
@@ -577,10 +589,12 @@ class SglangAdapter(Adapter):
                 srv._reasoning_detector = None
         srv.is_gpt_oss = hf_config.model_type == "gpt_oss"
         srv.is_gemma4 = hf_config.model_type in ("gemma4", "gemma4_unified")
+        srv.is_minimax_m3 = hf_config.model_type == "minimax_m3_vl"
         srv.chat_encoding_spec = srv._resolve_chat_encoding_spec()
         key = (ctx.model, ctx.tokenizer_repo, ctx.tokenizer_revision, rule)
         if key not in self._encoding_adapters:
             # As OpenAIServingChat.__init__; recipe adapters encode a prompt at build time, so build once.
+            # The builder reads the published ServerArgs (get_model().revision).
             self._publish_server_args()
             self._encoding_adapters[key] = srv._build_chat_encoding_adapter()
         srv._encoding_adapter = self._encoding_adapters[key]
@@ -643,7 +657,7 @@ class SglangAdapter(Adapter):
         ctx: _ModelContext, raw: ReplayInput, tools: Sequence[ToolSpec] | None, req: Any
     ) -> tuple[list[int], str]:
         """The last prompt ids SGLang's detokenizer uses as its surrogate prefix."""
-        n = _mod("sglang.srt.managers.schedule_batch").INIT_INCREMENTAL_DETOKENIZATION_OFFSET
+        n = _mod("sglang.srt.managers.incremental_detokenize").PROMPT_TAIL_LEN
         tok = ctx.tokenizer
         if raw.generation_prompt:
             ids = [int(i) for i in tok.encode(raw.generation_prompt, add_special_tokens=False)]
@@ -704,8 +718,9 @@ class SglangAdapter(Adapter):
     # ------------------------------------------------------------------ engine calls
 
     def _detokenizer(self, rp: _Replay) -> Any:
-        """A ``DetokenizerManager`` with the state ``_decode_batch_token_id_output`` reads."""
+        """A ``DetokenizerManager`` with the state its decoding methods read."""
         dm = _mod("sglang.srt.managers.detokenizer_manager")
+        inc = _mod("sglang.srt.managers.incremental_detokenize")
         tok = rp.ctx.tokenizer
         d = object.__new__(dm.DetokenizerManager)
         d.tokenizer = tok
@@ -713,7 +728,7 @@ class SglangAdapter(Adapter):
             d.vocab_size = len(tok)
         except TypeError:
             d.vocab_size = getattr(tok, "vocab_size", None)
-        d.decode_status = {}
+        d.detokenize_state_table = inc.DetokenizeStateTable(capacity=inc.DETOKENIZER_MAX_STATES)
         d.disable_tokenizer_batch_decode = False  # server default
         d.is_tool_call_parser_gpt_oss = rp.rule.tool_call_parser == "gpt-oss"
         d.tool_close_token_ids = _mod("sglang.srt.parser.response_template").tool_close_token_ids(
@@ -724,29 +739,38 @@ class SglangAdapter(Adapter):
     def _detokenize(self, rp: _Replay, steps: Sequence[Sequence[int]]) -> list[str]:
         """Text delta per scheduler step, exactly as the detokenizer process emits it.
 
-        Mirrors ``Req.init_incremental_detokenize`` + the output streamer: the
-        first step sends the surrogate prompt tail plus the new ids, later
-        steps only their new ids; the last step carries the finish reason.
+        Mirrors the scheduler's output streamer (``output_streamer.py``): the
+        first step carries the request's ``DetokenizeHeader``
+        (``build_detokenize_header``: prompt tail and decode flags), every step
+        its new output ids and the running ``completion_tokens``; the last
+        step carries the finish reason.
         """
         detok = self._detokenizer(rp)
-        all_ids = list(rp.prompt_tail)
-        sent = 0
+        inc = _mod("sglang.srt.managers.incremental_detokenize")
+        flatten_output_ids = _mod("sglang.srt.managers.io_struct").flatten_output_ids
+        header = inc.DetokenizeHeader(
+            prompt_tail_ids=array("q", rp.prompt_tail),
+            skip_special_tokens=rp.sampling["skip_special_tokens"],
+            spaces_between_special_tokens=rp.sampling["spaces_between_special_tokens"],
+            no_stop_trim=bool(rp.sampling["no_stop_trim"]),
+            http_worker_ipc=None,
+        )
+        received = 0
         out: list[str] = []
         for i, step in enumerate(steps):
-            all_ids.extend(step)
-            last = i == len(steps) - 1
+            received += len(step)
+            flat, offsets = flatten_output_ids([step])
             recv = SimpleNamespace(
                 rids=["canitoolcall-replay"],
-                finished_reasons=[rp.stop.finish_reason() if last else None],
-                decoded_texts=[""],
-                decode_ids=[all_ids[sent:]],
-                read_offsets=[len(rp.prompt_tail)],
-                skip_special_tokens=[rp.sampling["skip_special_tokens"]],
-                spaces_between_special_tokens=[rp.sampling["spaces_between_special_tokens"]],
-                no_stop_trim=[bool(rp.sampling["no_stop_trim"])],
+                finished_reasons=[rp.stop.finish_reason() if i == len(steps) - 1 else None],
+                output_ids_flat=flat,
+                output_ids_offsets=offsets,
+                detokenize_headers=[header] if i == 0 else None,
+                completion_tokens=[received],
+                beam_search_output=None,
             )
-            sent = len(all_ids)
-            out.append(detok._decode_batch_token_id_output(recv)[0])
+            states = detok._update_detokenize_states(recv)
+            out.append(detok._decode_batch_token_id_output(recv, states)[0])
         return out
 
     def _kept_stop_ids(self, rp: _Replay) -> list[int]:
@@ -810,9 +834,11 @@ class SglangAdapter(Adapter):
         has_tool_calls: dict[int, bool] = {}
         content: dict[str, Any] = {"meta_info": {"id": REQUEST_ID}, "text": "", "output_ids": []}
         encoding_output = srv._encoding_output()
+        wire = srv.chat_wire.new_response(req, created=CREATED)  # as _handle_streaming_request
         for i, step_text in enumerate(deltas):
             finish_type = rp.stop.finish_type if i == len(deltas) - 1 else None
             content["text"] += step_text
+            wire.observe(0, content)
             if encoding_output is not None:
                 # Non-incremental streaming (the default): output_ids is the whole output so far.
                 content["output_ids"] = [*content["output_ids"], *steps[i]]
@@ -848,11 +874,14 @@ class SglangAdapter(Adapter):
                     created=CREATED,
                     continuous_usage_stats=False,
                     flush=finish_type is not None,
+                    wire=wire,
                 ):
                     if chunk:
                         acc.add_sse(chunk)
                 if finish_type is not None and 0 in tool_parsers:
-                    remaining = srv._check_for_unstreamed_tool_args(tool_parsers[0], content, req, 0, created=CREATED)
+                    remaining = srv._check_for_unstreamed_tool_args(
+                        tool_parsers[0], content, req, 0, created=CREATED, wire=wire
+                    )
                     if remaining:
                         acc.add_sse(remaining)
             else:

@@ -1,6 +1,6 @@
 # Wishlist
 
-Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-11-19.
+Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-12-15.
 
 **Where this is going:** CanIToolCall should be the thing people and tools consult before trusting tool calling on a local model: a neutral fixture corpus that engines run in their own CI, a matrix that answers "will this model's tool calls parse on this engine?", and a probe that checks the server on your own machine.
 
@@ -14,12 +14,12 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 
 ## Now: wanted for 0.4.0
 
-0.3.0 shipped on 2026-11-19 (see [CHANGELOG.md](CHANGELOG.md)). These items were not finished for it and carry over.
+0.3.0 shipped on 2026-11-19 (see [CHANGELOG.md](CHANGELOG.md)). These items were not finished for it and carry over. Since then, on main and unreleased: the `nemotron` family, SGLang 1.0.0 (with DeepSeek-V4.1, [#7](https://github.com/redd34/canitoolcall/issues/7)), transformers 5.27.1 and the native Windows interpreter lookup.
 
 | Item | Size | What done looks like |
 |---|---|---|
-| Triage the 14 fixtures in `sglang-other` ([#24](https://github.com/redd34/canitoolcall/issues/24)) | M | Each fixture is in a finding with a one-line summary and a repro command; `triage.py` regenerates `triage.jsonl` byte for byte. [#13](https://github.com/redd34/canitoolcall/pull/13) and [#23](https://github.com/redd34/canitoolcall/issues/23) are good models of the result. |
-| Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | The page is written: [`docs/probing-providers.md`](docs/probing-providers.md). Still wanted: one of its commands run against a live account, with the result posted on the issue. |
+| Triage the 14 fixtures in `sglang-other` ([#24](https://github.com/redd34/canitoolcall/issues/24)) | M | The 2026-11-15 snapshot leaves 14 (the issue title now says 15). Each fixture is in a finding with a one-line summary and a repro command; `triage.py` regenerates `triage.jsonl` byte for byte. [#13](https://github.com/redd34/canitoolcall/pull/13) and [#23](https://github.com/redd34/canitoolcall/issues/23) are good models of the result. |
+| Docs: pointing `probe` at hosted OpenAI-compatible providers ([#26](https://github.com/redd34/canitoolcall/issues/26)) | S | The page is written: [`docs/probing-providers.md`](docs/probing-providers.md). [#26](https://github.com/redd34/canitoolcall/issues/26) is closed. Still wanted: one of its commands run against a live account, with the result posted in a new issue. |
 | Verify vllm#58829 against the llama fixtures ([#16](https://github.com/redd34/canitoolcall/issues/16)) | S | The verifier output, base and head SHAs, OS, and the supported/unsupported split posted on the issue. |
 | Spec: how generation ended, and fixtures that assume an ignored stop token ([#9](https://github.com/redd34/canitoolcall/issues/9)) | M | The fields landed in [#38](https://github.com/redd34/canitoolcall/pull/38) (spec 0.2). Left: whatever #9 still lists after that first PR. |
 | Native Windows paths: confirm on Windows (*no issue yet*) | S | The code now looks for `.venvs/<engine>\Scripts\python.exe` on Windows (`venv_python` in `adapters/__init__.py`, also used by `verify_upstream_pr.py`), tested only by faking `os.name`. It has not been run on Windows. Left: a real native Windows run (`uv run pytest`, then `canitoolcall engines` and a replay with an engine venv), with the output posted in an issue. |
@@ -28,11 +28,12 @@ Sizes: **S** is an hour or two, **M** is a day, **L** is several days or needs a
 
 | Item | Size | What done looks like |
 |---|---|---|
-| New family: MiniMax M3 ([#4](https://github.com/redd34/canitoolcall/issues/4)) | M | M2.x landed as `minimax`. Left: M3's `]<]minimax[>[<tool_call>` format as its own family (or an extension), with the same deliverables, and replaying `minimax` on llama.cpp and Ollama. |
+| New family: MiniMax M3 ([#4](https://github.com/redd34/canitoolcall/issues/4)) | M | M2.x landed as `minimax`. M3 is not landed: [#66](https://github.com/redd34/canitoolcall/pull/66) (M3 and M3.1-Flash as the `m3-xml` sub-format) is open and unmerged. Left: M3's `]<]minimax[>[<tool_call>` format as its own family (or an extension), with the same deliverables, and replaying `minimax` on llama.cpp and Ollama. |
 | llama.cpp: Llama 4 fixtures with an authoritative chat template ([#6](https://github.com/redd34/canitoolcall/issues/6)) | M | The Llama 4 fixtures run as supported on llama.cpp. |
 | Ollama: the legacy template tools parser ([#8](https://github.com/redd34/canitoolcall/issues/8)) | L | The 227 fixtures that are `unsupported` on Ollama in the 2026-11-15 snapshot are replayed through the template parser. |
+| Engine pins behind their latest releases (*no issue yet*) | S each | Checked on 2026-12-15: vLLM is pinned at 0.34.0 and PyPI has 0.35.0 (2026-12-08). llama.cpp is pinned at `a25c9865` (2026-09-25) and its latest release is v1.1.1 (2026-12-04); Ollama is pinned at `7af39318` (2026-09-24) and its latest release is v0.40.22 (2026-12-05). mlx-lm 0.32.2, SGLang 1.0.0 and transformers 5.27.1 are the latest on PyPI. Bump one pin per PR as the vLLM and SGLang bumps were done: the setup script, the adapter, the docs and a replay of the corpus, with the status changes and their causes written down. |
 | Ollama and llama.cpp fix-PR verification ([#22](https://github.com/redd34/canitoolcall/issues/22)) | L | Landed in [#33](https://github.com/redd34/canitoolcall/pull/33) (0.2.0). Still wanted: the first real llama.cpp replay recorded on the issue. |
-| Nemotron on llama.cpp and Ollama ([#5](https://github.com/redd34/canitoolcall/issues/5)) | S | The `nemotron` mappings for both engines were read in source and never replayed. Build the two engines, run `canitoolcall run --engine llamacpp --family nemotron` and `--engine ollama`, and post the counts on the issue. Also wanted: wire the mlx-lm adapter (it infers `qwen3_coder` for all five templates) and replay it. |
+| Nemotron on llama.cpp and Ollama | S | The `nemotron` family landed in [#68](https://github.com/redd34/canitoolcall/pull/68) ([#5](https://github.com/redd34/canitoolcall/issues/5), closed); vLLM and SGLang were replayed on 2026-12-15. The llama.cpp and Ollama mappings were read in source and never replayed. Build the two engines, run `canitoolcall run --engine llamacpp --family nemotron` and `--engine ollama`, and post the counts in a new issue. Also wanted: wire the mlx-lm adapter (it reports the family `unsupported`) and replay it. |
 | Probe recipes for local runtimes (*no issue yet*) | S each | One short, tested page per runtime showing `probe` against its OpenAI-compatible server: LM Studio, mlx-lm, llama-cpp-python, KoboldCpp, Jan, TabbyAPI. Paste the real output and the runtime version; a runtime you could not run is not a recipe. |
 | Demo patch: the pytest plugin vendored into an engine's test suite ([#28](https://github.com/redd34/canitoolcall/issues/28)) | M | A prepared patch, not sent upstream. |
 
@@ -43,7 +44,7 @@ These need a design agreed in the issue before code.
 | Item | Size | What done looks like |
 |---|---|---|
 | Main-branch engine results ([#25](https://github.com/redd34/canitoolcall/issues/25), [design](docs/DESIGN-main-branch-columns.md)) | L | First step only: a manual-dispatch workflow that builds one engine's main at a resolved SHA, replays, and uploads the result. No site change until that is measured. |
-| Provider observations ([#27](https://github.com/redd34/canitoolcall/issues/27), [design](docs/DESIGN-provider-matrix.md)) | L | Not started; the scope is undecided. Comments on the design are welcome. |
+| Provider observations ([design](docs/DESIGN-provider-matrix.md); [#27](https://github.com/redd34/canitoolcall/issues/27) is closed) | L | Not started; the scope is undecided. Comments on the design are welcome in a new issue. |
 
 ## Help that isn't code
 
