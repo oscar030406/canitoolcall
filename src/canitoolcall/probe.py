@@ -52,6 +52,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from canitoolcall import __version__
+from canitoolcall.checks import decode_arguments
 from canitoolcall.results import ParsedToolCall, ParseResult
 
 ProbeStatus = Literal["pass", "fail", "error", "skip"]
@@ -1310,9 +1311,9 @@ def evaluate_with_warnings(
         if call.name not in offered:
             problems.append(f"call {i} names {call.name!r}, which is not an offered tool")
         try:
-            args = call.arguments()
-        except json.JSONDecodeError:
-            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {(call.arguments_raw or '')[:80]!r}")
+            args = decode_arguments(call.arguments_raw)
+        except ValueError as e:
+            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {str(e)[:80]}")
             continue
         if not isinstance(args, dict):
             problems.append(f"call {i} ({call.name}) arguments are {type(args).__name__}, not a JSON object")
@@ -1377,21 +1378,13 @@ def evaluate_with_warnings(
                 "so the call may have been written inside the reasoning"
             )
         return "fail", "; ".join(problems), tuple(warnings)
-    return "pass", _describe(result), tuple(warnings)
+    return "pass", _describe(result, decoded), tuple(warnings)
 
 
-def _describe(result: ParseResult) -> str:
+def _describe(result: ParseResult, decoded: list[tuple[str, dict[str, Any]]]) -> str:
     parts = []
-    if result.tool_calls:
-        calls = []
-        for c in result.tool_calls:
-            try:
-                args = c.arguments()
-                keys = ",".join(args) if isinstance(args, dict) else "?"
-            except json.JSONDecodeError:
-                keys = "?"
-            calls.append(f"{c.name}({keys})")
-        parts.append(" ".join(calls))
+    if decoded:
+        parts.append(" ".join(f"{name}({','.join(args)})" for name, args in decoded))
     if result.content and result.content.strip():
         parts.append(f"content {len(result.content)} chars")
     parts.append("reasoning_content: " + ("yes" if result.reasoning_content else "no"))
@@ -1409,9 +1402,9 @@ def _shape(result: ParseResult) -> dict[str, Any]:
     calls = []
     for c in result.tool_calls:
         try:
-            args = c.arguments()
+            args = decode_arguments(c.arguments_raw)
             keys: Any = sorted(args) if isinstance(args, dict) else "<non-object>"
-        except json.JSONDecodeError:
+        except ValueError:
             keys = "<invalid json>"
         calls.append((c.name, keys))
     return {
