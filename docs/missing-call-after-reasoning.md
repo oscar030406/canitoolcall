@@ -10,6 +10,10 @@ A client receives reasoning but an empty `tool_calls` list. Check the original m
 <|end|><|start|>assistant to=functions.search<|channel|>commentary <|constrain|>json<|message|>{"query": "weather Paris"}
 ```
 
+**Why the call went missing.** SGLang 1.0.0's gpt-oss detector does not recognise a recipient in the role header. The [November triage](../results/2026-11-15/triage.py#L221-L224) recorded the same issue on SGLang 0.5.20 as `sglang-gpt-oss-role-header-recipient`. Harmony permits both positions. History renderers put the recipient next to `assistant`, as shown above. Models normally generate it after the channel, in the form SGLang parses.
+
+The [channel-first example](../fixtures/gpt-oss/imported.jsonl#L20) passed in the same SGLang 1.0.0 run. Its header starts with `<|start|>assistant<|channel|>commentary to=functions.get_weather`. Check the position of `to=` before assuming the server loses all calls after reasoning.
+
 SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt-oss-20b` tokenizer at `6cee5e8`, reasoning enabled, `tool_choice=auto` and `skip_special_tokens=false`. The adapter appended the `<|call|>` stop token, which the engine kept.
 
 | Result | Reasoning | Tool calls | Assistant content |
@@ -20,7 +24,7 @@ SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt
 
 `expected_match` failed in both modes. Only the non-streaming result failed `no_leakage`. The `stream_equals_nonstream` failure points to the content difference, even though both modes lost the same call.
 
-The [December 16, 2026 nightly](https://github.com/redd34/canitoolcall/actions/runs/49819865605) ran on Linux x86_64 at [8ed1daf](https://github.com/redd34/canitoolcall/tree/8ed1daf49eaec1e1c4510fda0f6f0e2a9b382a82). An offline replay on macOS arm64 on December 17 at [0390878](https://github.com/redd34/canitoolcall/tree/03908786fc791c57629359d7e71419effc4d9d70) matched the entire case, including parser configuration, observations and checks. This is evidence for one rendered input with the 20B configuration. The fixture also lists the 120B model as sharing the format. This replay cannot establish its behavior, the cause of the missing call, or what a live server would emit.
+The [December 16, 2026 nightly](https://github.com/redd34/canitoolcall/actions/runs/49819865605) ran on Linux x86_64 at [8ed1daf](https://github.com/redd34/canitoolcall/tree/8ed1daf49eaec1e1c4510fda0f6f0e2a9b382a82). An offline replay on macOS arm64 on December 17 at [0390878](https://github.com/redd34/canitoolcall/tree/03908786fc791c57629359d7e71419effc4d9d70) matched the entire case, including parser configuration, observations and checks. This is evidence for one rendered input with the 20B configuration. The fixture also lists the 120B model as sharing the format. This replay cannot establish the 120B model's behavior or how often a live server receives this header.
 
 ## Reproduce the case
 
