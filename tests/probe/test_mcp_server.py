@@ -961,9 +961,9 @@ def test_key_cut_by_the_error_payload_snippet_is_redacted(
 
 
 def test_drop_key_tail_leaves_ordinary_text_alone() -> None:
-    from canitoolcall.mcp_server import _drop_key_tail, _key_forms
+    from canitoolcall.probe_redaction import _drop_key_tail, key_forms
 
-    forms = _key_forms("sk-SnippetKey0123456789")
+    forms = key_forms("sk-SnippetKey0123456789")
     assert _drop_key_tail("send it as Bearer", forms) == "send it as Bearer"
     assert _drop_key_tail("ends with sk-S", forms) == "ends with ***"
     assert _drop_key_tail("auth: Bearer sk-Sni", forms) == "auth: ***"

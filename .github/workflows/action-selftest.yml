@@ -11,6 +11,7 @@ on:
       - scripts/probe_mock_server.py
       - tests/probe/conftest.py
       - src/canitoolcall/probe.py
+      - src/canitoolcall/probe_redaction.py
       - src/canitoolcall/cli.py
       - .github/workflows/action-selftest.yml
   push:
@@ -21,6 +22,7 @@ on:
       - scripts/probe_mock_server.py
       - tests/probe/conftest.py
       - src/canitoolcall/probe.py
+      - src/canitoolcall/probe_redaction.py
       - src/canitoolcall/cli.py
       - .github/workflows/action-selftest.yml
   workflow_dispatch:

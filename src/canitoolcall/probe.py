@@ -32,7 +32,6 @@ reports, or echoed in error details.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import contextvars
 import http.client
@@ -53,6 +52,7 @@ from typing import Any, Literal
 
 from canitoolcall import __version__
 from canitoolcall.checks import decode_arguments
+from canitoolcall.probe_redaction import key_forms, redact_report
 from canitoolcall.results import ParsedToolCall, ParseResult
 
 ProbeStatus = Literal["pass", "fail", "error", "skip"]
@@ -679,18 +679,6 @@ def safe_url(url: str) -> str:
 
 _MIN_REDACT = 8
 """Shorter keys are not redacted: replacing a 1-3 character string mangles messages."""
-
-
-def key_forms(key: str) -> list[str]:
-    """The key as it could appear in an echoed header or body: raw, ``Bearer`` form, base64 and percent-encoded."""
-    forms: set[str] = set()
-    for text in (key, f"Bearer {key}", f"Basic {key}"):
-        raw = text.encode("utf-8")
-        forms.update((text, urllib.parse.quote(text, safe=""), urllib.parse.quote_plus(text)))
-        for enc in (base64.b64encode, base64.urlsafe_b64encode):
-            b = enc(raw).decode("ascii")
-            forms.update((b, b.rstrip("=")))
-    return sorted(forms, key=len, reverse=True)  # longest first, so "Bearer <key>" goes before "<key>"
 
 
 def _redact(text: str, secret: str | None) -> str:
@@ -1505,4 +1493,19 @@ def probe(
                 )
                 outcomes.append(ProbeOutcome(sc.id, True, status, detail, 0.0, check=EQUIVALENCE_CHECK, api=api))
     finished = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return ProbeReport(safe_url(base_url), model, started, tuple(outcomes), finished_at=finished)
+    # Judge the original replies first. Filter every free-text field before returning
+    # the report so Python callers, CLI text and CLI JSON see the same observations.
+    report = ProbeReport(safe_url(base_url), model, started, tuple(outcomes), finished_at=finished)
+    if not api_key:
+        return report
+    clean = redact_report(report.to_dict(), api_key)
+    filtered = tuple(
+        replace(
+            o,
+            detail=row["detail"],
+            warnings=tuple(row["warnings"]),
+            observed=ParseResult.from_dict(row["observed"]) if row["observed"] is not None else None,
+        )
+        for o, row in zip(outcomes, clean["outcomes"], strict=True)
+    )
+    return replace(report, base_url=clean["base_url"], model=clean["model"], outcomes=filtered)
