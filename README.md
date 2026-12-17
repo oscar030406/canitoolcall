@@ -298,7 +298,18 @@ Each guide follows one stored input through SGLang 1.0.0 and includes a command 
 
 **What is a soft pass?** A result that differs from the expected one only in whitespace, such as a leading newline in the reasoning. It is also given when, for malformed or truncated output, streaming and non-streaming return the same calls but recover different text. The matrix shows soft passes separately from passes.
 
-**Does family or model X parse on engine Y?** Ask without a checkout: `canitoolcall lookup qwen3-hermes --engine vllm` (or a model name such as `Qwen/Qwen3.5-9B`, and `--json` for scripts). It reads the published [`matrix.json`](https://redd34.github.io/canitoolcall/matrix.json) (this works once the site has been rebuilt from a commit that includes `lookup`, which the nightly does from `main`; until then the published file has no `schema_version` and `lookup` says so, and `--matrix PATH_OR_URL` reads a newer one). The exit code is 0 whenever the lookup works, even if the status is `fail`; scripts should read `status` from `--json`. Queries of fewer than 3 characters only match exactly. The format is documented in [`spec/README.md`](spec/README.md#matrixjson).
+**Does family or model X parse on engine Y?** Use a repository ID for a specific model, or a family slug such as `qwen3-hermes` for an overview. From a checkout, run
+
+```sh
+uv run canitoolcall lookup deepseek-ai/DeepSeek-V3.2 --engine ollama
+uv run canitoolcall lookup deepseek-ai/DeepSeek-V3.2 --engine ollama --json
+```
+
+Check the engine pin and date before applying the result. For example, the [December 16 replay](https://github.com/redd34/canitoolcall/actions/runs/49819865605) found all 17 DeepSeek-V3.2 fixtures unsupported on Ollama `7af39318`, even though the DeepSeek family had passing cases. On a matrix with model pages, follow the result link to see each matching fixture, its reference model and which replay modes passed.
+
+A **direct** result uses the requested model as the reference. **Shared** means all scored fixtures used another model with the same format. **Mixed** includes both. **Unscored** means no fixture produced a parser verdict. A family fallback cannot establish model support. These are offline parser checks.
+
+Lookup reads the [published matrix](https://redd34.github.io/canitoolcall/matrix.json) by default. Use `--matrix PATH_OR_URL` for another build. A successful lookup exits 0 even for a failed parse. Scripts should inspect `scope`, `status` and `evidence` before using the result. See the [matrix and lookup contract](spec/README.md#matrixjson) for older data and fallback links.
 
 **Can I put a status badge in my README or model card?** Yes. Cell pages of the newest version of each engine have a "Badges" section with a Markdown snippet. They are [shields.io endpoint badges](https://shields.io/badges/endpoint-badge) backed by JSON the site publishes from the same data as `matrix.json`: `badges/<engine>/<family>.json` (for example `fail · 23/54 strict pass`, `soft pass · 2/3 strict pass` or `unsupported`; the count is strict passes over supported cases, not a failure rate) and `badges/<engine>.json` (for example `7/9 families pass`). Working example for the published site:
 
@@ -322,7 +333,7 @@ If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with
 }
 ```
 
-The lookup tools read the published `matrix.json`, or the file or URL you start the server with (`... canitoolcall mcp --matrix PATH_OR_URL`); a tool caller cannot change it.
+The lookup tools read the published `matrix.json`, or the file or URL you start the server with (`... canitoolcall mcp --matrix PATH_OR_URL`); a tool caller cannot change it. When you select a local file, lookup links reveal its parent directory to the connected client.
 
 **Lookup only.** If `canitoolcall mcp --help` lists `--lookup-only`, append it to the server command or the JSON `args` array above. This exposes only `lookup`, `list_families` and `list_engines`. The server omits `probe` entirely, even for localhost. Leave out both probe permission flags. The default matrix still uses the network. To read a local copy, run `canitoolcall mcp --lookup-only --matrix ./matrix.json`.
 

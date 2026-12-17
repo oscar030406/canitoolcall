@@ -21,9 +21,9 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
-from canitoolcall.lookup import DEFAULT_MATRIX, DEFAULT_SITE, LookupFailure, clean, load_matrix
+from canitoolcall.lookup import DEFAULT_MATRIX, LookupFailure, clean, load_matrix, page_base
 from canitoolcall.lookup import lookup as lookup_matrix
 from canitoolcall.probe_redaction import redact_report
 
@@ -42,15 +42,11 @@ MAX_PARALLEL_PROBES = 2
 MCP_MISSING_HINT = "the MCP server needs the optional extra: pip install 'canitoolcall[mcp]'"
 
 
-def _site_base(source: str) -> str:
-    return urljoin(source, ".") if source.startswith(("http://", "https://")) else DEFAULT_SITE
-
-
 def _scrub_source(message: str, source: str) -> str:
     """``message`` with the operator's matrix source shown without userinfo, query or fragment."""
     from canitoolcall.probe import safe_url
 
-    if not source.startswith(("http://", "https://")):
+    if not source.lower().startswith(("http://", "https://")):
         return message
     p = urlsplit(source)
     try:
@@ -75,7 +71,7 @@ def _load(source: str) -> dict[str, Any]:
 def tool_lookup(source: str, name: str, engine: str | None = None) -> dict[str, Any]:
     """Same answer as ``canitoolcall lookup NAME --engine E --json``; raises ``ValueError`` on a bad question."""
     try:
-        return lookup_matrix(load_matrix(source), name, engine or None, _site_base(source))
+        return lookup_matrix(load_matrix(source), name, engine or None, page_base(source))
     except LookupFailure as e:
         raise ValueError(_scrub_source(str(e), source)) from None
 
@@ -389,7 +385,9 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
     async def lookup(name: str, engine: str | None = None) -> dict[str, Any]:
         """Does a model family parse on an engine? `name` is a family slug, family name or model name
         (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
-        Reads the matrix.json the server was started with (the published one by default)."""
+        Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
+        evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
+        page_scope describes the linked page, which can be broader on older matrices."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)

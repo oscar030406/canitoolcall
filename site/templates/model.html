@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, counts_line, legend %}
+{% set ev = row.evidence %}
+{% set family_url = root ~ family_page %}
+{% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ row.status|label ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
+{% block title %}{{ model }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
+{% block main %}
+<nav aria-label="Breadcrumb" class="crumbs">
+  <ol>
+    <li><a href="{{ root }}index.html">Matrix</a></li>
+    <li><a href="{{ family_url }}">{{ family_names.get(cell.family, cell.family) }} family</a></li>
+    <li aria-current="page">{{ model }}</li>
+  </ol>
+</nav>
+<h1>{{ model }} <span class="on">on</span> {{ cell.engine }} {{ cell.engine_version }}</h1>
+<p class="headline">
+  {{ badge(row.status) }}
+  {% if row.pass_rate is not none %}<span class="rate">{{ row.pass_rate|pct }} strict pass</span>{% endif %}
+  <span class="counts">{{ counts_line(row.counts) }}</span>
+</p>
+<p class="lede">Model scope · <a href="{{ family_url }}#run-h">Run details</a> ·
+<time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time></p>
+
+<section aria-labelledby="evidence-h">
+<h2 id="evidence-h">Evidence</h2>
+<p class="lede">
+{% if ev.basis == "unscored" %}
+  <strong>Unscored.</strong> No fixture for this model produced a parser verdict.
+  {% if not common_reason %}Check the <a href="#fixtures-h">recorded reasons</a>.{% endif %}
+{% elif ev.basis == "shared" %}
+  <strong>Shared format only.</strong> Every scored fixture uses a different reference model. There is no direct verdict for {{ model }}.
+{% elif ev.basis == "mixed" %}
+  <strong>Mixed evidence.</strong> The result combines direct and shared-format verdicts.
+{% else %}
+  <strong>Direct evidence.</strong> Every scored fixture uses this model as its reference.
+{% endif %}
+  These results describe offline parser replays. Each fixture counts once, even when tested with several stream splits.
+</p>
+{% if common_reason %}<p class="lede"><strong>Recorded reason</strong> · {{ common_reason }}</p>{% endif %}
+<dl class="meta">
+  <dt>Direct</dt><dd>{{ counts_line(ev.direct) }}</dd>
+  <dt>Shared format</dt><dd>{{ counts_line(ev.shared) }}</dd>
+</dl>
+<p class="muted">Direct fixtures list this model first. Shared fixtures list it alongside another reference model.
+Unsupported fixtures and harness errors provide no parser verdict.</p>
+</section>
+
+{% include "_breakdowns.html" %}
+
+<section aria-labelledby="fixtures-h">
+<h2 id="fixtures-h">Matching fixtures</h2>
+<div class="scroll" role="region" aria-labelledby="fixtures-h" tabindex="0">
+<table>
+  <caption>Select a fixture to see its entry on the family page.</caption>
+  <thead>
+    <tr><th scope="col">Fixture</th><th scope="col">Reference</th><th scope="col">Result</th>{% if not common_reason %}<th scope="col">Reason</th>{% endif %}</tr>
+  </thead>
+  <tbody>
+  {% for v in views %}
+    {% set ref = fixture_models[v.fixture_id][0] %}
+    {% set problem = v.failing|selectattr("status", "equalto", v.status)|first %}
+    <tr>
+      <th scope="row"><a href="{{ family_url }}#{{ v.anchor }}"><code>{{ v.fixture_id }}</code></a></th>
+      <td>{% if ref == model %}Direct{% else %}Shared <span class="counts">{{ ref }}</span>{% endif %}</td>
+      <td>{{ badge(v.status) }}</td>
+      {% if not common_reason %}
+      <td>
+        {% if v.reason or v.harness_error %}
+          {{ v.reason or v.harness_error }}
+        {% elif problem is defined %}
+          <code>{{ problem.check }}</code> ({{ problem.strategy }})
+          {% if problem.detail %}<span class="counts">{{ problem.detail|truncate(160) }}</span>{% endif %}
+        {% elif v.stress %}
+          Synthetic stress only
+        {% else %}
+          —
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+
+{{ legend() }}
+{% endblock %}

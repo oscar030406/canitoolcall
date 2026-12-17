@@ -18,6 +18,28 @@
   <span class="counts">{{ counts_line(cell.counts) }}</span>
 </p>
 
+{% if models %}
+<section aria-labelledby="models-h">
+<h2 id="models-h">Results by model</h2>
+<div class="scroll" role="region" aria-labelledby="models-h" tabindex="0">
+<table>
+  <caption>Select a model to inspect its fixtures. Shared fixtures count toward each listed model.</caption>
+  <thead><tr><th scope="col">Model</th><th scope="col">Result</th><th scope="col">Direct</th><th scope="col">Shared format</th></tr></thead>
+  <tbody>
+  {% for model, row in models.items() %}
+    <tr>
+      <th scope="row"><a href="{{ root }}{{ row.page }}">{{ model }}</a></th>
+      <td>{{ badge(row.status) }}</td>
+      <td>{{ counts_line(row.evidence.direct) }}</td>
+      <td>{{ counts_line(row.evidence.shared) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% endif %}
+
 <section aria-labelledby="run-h">
 <h2 id="run-h">Run</h2>
 <dl class="meta">
@@ -86,7 +108,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 <h2 id="fx-h">Fixtures needing attention</h2>
 {% set attention = views|rejectattr("status", "equalto", "unsupported")|list %}
 {% set unsupported = views|selectattr("status", "equalto", "unsupported")|list %}
-{% if not attention %}
+{% if not attention and cell.supported %}
 <p>Every supported fixture passed strictly on every realistic strategy.</p>
 {% endif %}
 {% for v in attention %}
@@ -172,7 +194,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 
 {% if unsupported %}
 <h3 id="unsupported-h">Unsupported fixtures</h3>
-<p>The adapter declined these fixtures because this engine version has no parser for the family or model.</p>
+<p>The adapter could not replay these fixtures. See the recorded reasons below.</p>
 <ul class="unsupported" aria-labelledby="unsupported-h">
   {% for v in unsupported %}
   <li id="{{ v.anchor }}"><code>{{ v.fixture_id }}</code>{% if v.reason %}: {{ v.reason }}{% elif v.harness_error %}: {{ v.harness_error }}{% endif %}</li>
@@ -180,6 +202,21 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 </ul>
 {% endif %}
 </section>
+
+{% if passing %}
+<section aria-labelledby="passing-h">
+<h2 id="passing-h">Strict passes</h2>
+{% for v in passing %}
+<details class="case s-pass" id="{{ v.anchor }}">
+  <summary>{{ badge(v.status) }} <code class="fid">{{ v.fixture_id }}</code></summary>
+  <div class="case-body">
+    <pre class="repro"><code>{{ v.repro }}</code></pre>
+    {% if v.parser_config_json %}<pre class="json">{{ v.parser_config_json }}</pre>{% endif %}
+  </div>
+</details>
+{% endfor %}
+</section>
+{% endif %}
 
 {% if badges %}
 <section aria-labelledby="badges-h">

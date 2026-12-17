@@ -198,12 +198,12 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.2"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.3"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at` |
-| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, evidence?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; present only when every case's fixture was in the corpus at build time) |
+| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -229,6 +229,23 @@ Treat an absent `evidence` field (including 1.0 data) as unknown. If any case in
 Each cell's optional `fixtures_digest_matches` flag reports whether the builder verified the run's selected fixtures against its recorded `fixtures_digest`. The digest covers all cases in that engine run across families, including unsupported cases. Extra fixtures outside the selection have no effect.
 
 If a selected fixture is missing or changed, even under the same ID, every cell from that run has `fixtures_digest_matches: false` and omits `models`. Family counts remain available. The build-time `family_info` still resolves model names for lookup, which falls back to family scope. To recover per-model rows, rebuild with the original fixtures. An absent flag in an older matrix means the digest check is unknown.
+
+### Model pages (1.3)
+
+A verified model row can supply its own `page`. Resolve this path relative to the directory containing `matrix.json`. Use the supplied value because the generated filename includes a hash of the exact repository ID. The page identifies the engine version, family, model and run date. It links each matching fixture to the family page, whose existing `cells[].page` stays valid.
+
+The scenario table groups fixtures by expected calls and reasoning, with separate recovery rows. Each mode counts a fixture once if it has an applicable check in that mode. A strict pass requires every applicable check in the group to pass. Cross-mode checks cover stream equivalence and split invariance. Synthetic stress appears separately. Skipped strategies contribute no checks. The mode columns overlap, so use the row's `counts` for totals.
+
+`lookup --json` and the MCP `lookup` tool select the newest run per engine. Read each returned cell as follows.
+
+| Field | Interpretation |
+|---|---|
+| `scope` | `model` means the counts belong to that repository. A `family` fallback gives no verdict on the requested model. |
+| `evidence` | The model's evidence object, or `null` for family results and older rows without an evidence breakdown. |
+| `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
+| `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
+
+For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
 
 ## `badges/`
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from canitoolcall.matrix import _natural_key, _parse_time
+from canitoolcall.matrix import _date, _evidence_basis, _natural_key, _parse_time, _pct
 from canitoolcall.results import Status
 
 DEFAULT_SITE = "https://redd34.github.io/canitoolcall/"
@@ -69,7 +69,12 @@ def is_url(source: str) -> bool:
 
 def page_base(source: str) -> str:
     """What cell ``page`` paths are relative to: the URL's directory, or the local file's directory as a URI."""
-    return urljoin(source, ".") if is_url(source) else Path(source).resolve().parent.as_uri() + "/"
+    if not is_url(source):
+        return Path(source).resolve().parent.as_uri().removesuffix("/") + "/"
+    # Matrix fetch credentials belong to the operator, never to links returned to a caller.
+    parts = urlsplit(source)
+    public = parts._replace(netloc=parts.netloc.rpartition("@")[2], query="", fragment="")
+    return urljoin(public.geturl(), ".")
 
 
 def newest_cell(cells: Iterable[Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -136,6 +141,14 @@ def check_version(data: Any, source: str = "matrix.json") -> None:
             raise LookupFailure(f"{source} is malformed: {key!r} is missing or not a list")
     if not all(isinstance(f, str) for f in data["families"]):
         raise LookupFailure(f"{source} is malformed: 'families' must be strings")
+    info = data.get("family_info", {})
+    if not isinstance(info, dict) or not all(
+        isinstance(f, dict)
+        and isinstance(f.get("models", []), list)
+        and all(isinstance(m, str) for m in f.get("models", []))
+        for f in info.values()
+    ):
+        raise LookupFailure(f"{source} is malformed: invalid family_info model list")
     for e in data["engines"]:
         if not isinstance(e, dict) or not isinstance(e.get("name"), str):
             raise LookupFailure(f"{source} is malformed: an engine entry has no string name")
@@ -150,6 +163,9 @@ def _check_cell(c: Any, source: str) -> None:
         if not isinstance(c.get(key), str):
             raise LookupFailure(f"{source} is malformed: a cell has no string {key!r}")
     _check_result(c, source)
+    _check_page(c["page"], source)
+    if "fixtures_digest_matches" in c and not isinstance(c["fixtures_digest_matches"], bool):
+        raise LookupFailure(f"{source} is malformed: fixtures_digest_matches must be a boolean")
     models = c.get("models", {})
     if not isinstance(models, dict):
         raise LookupFailure(f"{source} is malformed: a cell's models is not an object")
@@ -157,22 +173,56 @@ def _check_cell(c: Any, source: str) -> None:
         if not isinstance(m, dict):
             raise LookupFailure(f"{source} is malformed: a per-model result is not an object")
         _check_result(m, source)
-    page = c["page"]
-    parts = page.replace("\\", "/").split("/")
-    sp = urlsplit(page)
-    if sp.scheme or sp.netloc or page.startswith(("/", "\\")) or ".." in parts or page.startswith("//"):
-        raise LookupFailure(f"{source} has a cell page outside the site ({clean(repr(page))})")
+        if "page" in m:
+            _check_page(m["page"], source)
+        if "evidence" in m:
+            _check_evidence(m["evidence"], m.get("counts", {}), source)
+
+
+def _check_page(page: Any, source: str) -> None:
+    # The generator writes plain site-relative paths. Reject percent escapes as well
+    # as literal traversal: both web clients and file URL readers may decode them.
+    if (
+        not isinstance(page, str)
+        or not page.strip()
+        or page != page.strip()
+        or ord(page[0]) < 32  # urljoin strips leading C0 controls before resolving the path
+        or any(c in page for c in "\\%:?#\r\n\t")
+        or any(part.strip() in ("", ".", "..") for part in page.split("/"))
+    ):
+        raise LookupFailure(f"{source} has a cell or model page outside the site ({page!r})")
+
+
+def _check_evidence(evidence: Any, counts: Mapping[str, int], source: str) -> None:
+    if not isinstance(evidence, dict):
+        raise LookupFailure(f"{source} is malformed: model evidence must be an object")
+    refs = evidence.get("reference_models")
+    if not isinstance(refs, list) or not refs or not all(isinstance(m, str) and m for m in refs):
+        raise LookupFailure(f"{source} is malformed: missing model evidence references")
+    for kind in ("direct", "shared"):
+        bucket = evidence.get(kind)
+        if not isinstance(bucket, dict) or not _STATUSES.issubset(bucket) or not _valid_counts(bucket):
+            raise LookupFailure(f"{source} is malformed: invalid {kind} evidence counts")
+    direct, shared = evidence["direct"], evidence["shared"]
+    if evidence.get("basis") != _evidence_basis(direct, shared):
+        raise LookupFailure(f"{source} is malformed: inconsistent model evidence basis")
+    if any(direct[k] + shared[k] != counts.get(k, 0) for k in _STATUSES):
+        raise LookupFailure(f"{source} is malformed: model evidence counts disagree with totals")
+
+
+def _valid_counts(counts: Any) -> bool:
+    return isinstance(counts, dict) and all(type(v) is int and v >= 0 for v in counts.values())
 
 
 def _check_result(r: Mapping[str, Any], source: str) -> None:
     """``status``, ``pass_rate`` and ``counts`` of a cell or of one of its per-model results."""
-    if r.get("status") not in _STATUSES:
+    if not isinstance(r.get("status"), str) or r["status"] not in _STATUSES:
         raise LookupFailure(f"{source} has a cell with unknown status {clean(repr(r.get('status')))}")
     rate = r.get("pass_rate")
     if rate is not None and (isinstance(rate, bool) or not isinstance(rate, (int, float))):
         raise LookupFailure(f"{source} is malformed: pass_rate must be a number or null")
     counts = r.get("counts", {})
-    if not isinstance(counts, dict) or not all(isinstance(v, int) and not isinstance(v, bool) for v in counts.values()):
+    if not _valid_counts(counts):
         raise LookupFailure(f"{source} is malformed: counts must map names to integers")
 
 
@@ -252,6 +302,8 @@ def lookup(
 
     When the query named one model and a cell has per-model results for it, that cell reports the
     model's results (``scope`` "model"); otherwise the whole family's (``scope`` "family").
+    A legacy per-model row may have only a family link (``page_scope`` "family").
+    Missing evidence means the direct/shared split is unknown.
     """
     family, how, model = resolve(data, query)
     engines = sorted({str(e["name"]) for e in data["engines"]})
@@ -271,7 +323,10 @@ def lookup(
     rows = []
     for name in sorted(by_engine):
         c = newest_cell(by_engine[name])
-        r = (c.get("models") or {}).get(model) if model is not None else None
+        verified = c.get("fixtures_digest_matches")
+        r = c.get("models", {}).get(model) if model is not None and verified is not False else None
+        page = r.get("page") if r else None
+        evidence = r.get("evidence") if r else None
         rows.append(
             {
                 "engine": clean(c["engine"]),
@@ -281,7 +336,17 @@ def lookup(
                 "pass_rate": (r or c).get("pass_rate"),
                 "counts": {clean(k): v for k, v in (r or c).get("counts", {}).items()},
                 "run_at": clean(c["run_at"]),
-                "url": clean(urljoin(base_url, str(c["page"]))),
+                "fixtures_digest_matches": verified,
+                "evidence": None
+                if evidence is None
+                else {
+                    "basis": evidence["basis"],
+                    "reference_models": [clean(ref) for ref in evidence["reference_models"]],
+                    "direct": {clean(k): v for k, v in evidence["direct"].items()},
+                    "shared": {clean(k): v for k, v in evidence["shared"].items()},
+                },
+                "page_scope": "model" if page else "family",
+                "url": clean(urljoin(base_url, page or c["page"])),
             }
         )
     return {
@@ -299,25 +364,40 @@ def format_table(result: Mapping[str, Any]) -> str:
     lines = [clean(f"{result['family']} (matched {result['query']!r} by {result['matched_by']})")]
     model = result.get("model")
     if model is not None:
-        lines.append(clean(f"rows show {model} only, except those marked *"))
+        lines.append(clean(f"Model query for {model}"))
     rows = []
     for c in result["cells"]:
-        mark = "*" if model is not None and c["scope"] == "family" else ""
-        rate = "n/a" if c["pass_rate"] is None else f"{c['pass_rate'] * 100:.0f}%"
+        basis = (c.get("evidence") or {}).get("basis", "unknown")
         counts = " ".join(f"{k}={v}" for k, v in c["counts"].items() if v)
         rows.append(
             (
                 clean(f"{c['engine']} {c['engine_version']}"),
-                clean(c["status"]) + mark,
-                rate,
+                clean(_date(c["run_at"])),
+                "family" if c["scope"] == "family" else clean(basis),
+                clean(c["status"]),
+                _pct(c["pass_rate"]),
                 clean(counts or "-"),
                 clean(c["url"]),
             )
         )
-    head = ("ENGINE", "STATUS", "STRICT", "COUNTS", "PAGE")
-    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(4)]
+    head = ("ENGINE", "RUN DATE", "EVIDENCE", "STATUS", "STRICT", "COUNTS", "PAGE")
+    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
     for r in [head, *rows]:
-        lines.append("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
-    if any(r[1].endswith("*") for r in rows):
-        lines.append("* no per-model results in this matrix.json: the row covers the whole family")
+        lines.append("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
+    if model is not None:
+        bases = {r[2] for r in rows}
+        if "family" in bases:
+            lines.append("A family row covers the whole family. It gives no verdict for this model.")
+        if any(c.get("fixtures_digest_matches") is False for c in result["cells"]):
+            lines.append("Unverified fixtures prevent model attribution for the affected runs.")
+        if "shared" in bases:
+            lines.append("Shared rows have scored cases only from other reference models using the same format.")
+        if "mixed" in bases:
+            lines.append("Mixed rows combine direct cases with cases from other reference models.")
+        if "unscored" in bases:
+            lines.append("Unscored rows have no completed parser verdicts.")
+        if "unknown" in bases:
+            lines.append("Unknown evidence means the matrix does not distinguish direct from shared cases.")
+        if any(c["scope"] == "model" and c.get("page_scope") == "family" for c in result["cells"]):
+            lines.append("Model rows without a model page link to the family page.")
     return "\n".join(lines)
