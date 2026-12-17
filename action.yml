@@ -109,19 +109,10 @@ runs:
         echo "::stop-commands::$token"
         rc=0
         if [[ -n "${!key_env:-}" ]]; then
-          # Older CLI releases may echo credentials even on success. Only let filtered
-          # JSON reach disk and the summary. Discard their untrusted terminal output.
-          set +e
-          uvx --from "$spec" canitoolcall "${cmd[@]}" --json - 2>/dev/null |
-            env -u UV_LOCKED -u UV_FROZEN uv run --no-project --python ">=3.10" \
-              "$GITHUB_ACTION_PATH/src/canitoolcall/probe_redaction.py" "$CTC_REPORT"
-          codes=("${PIPESTATUS[@]}")
-          set -e
-          rc="${codes[0]}"
-          if [[ "${codes[1]}" != 0 || ( "$rc" == 0 && ! -s "$CTC_REPORT" ) ]]; then
-            echo "Could not produce a sanitized probe report"
-            rc=2
-          fi
+          # Capture both streams before any legacy CLI output reaches the runner.
+          env -u UV_LOCKED -u UV_FROZEN uv run --no-project --python ">=3.10" \
+            "$GITHUB_ACTION_PATH/src/canitoolcall/probe_redaction.py" "$CTC_REPORT" \
+            uvx --from "$spec" canitoolcall "${cmd[@]}" --json - || rc=$?
         else
           uvx --from "$spec" canitoolcall "${cmd[@]}" --json "$CTC_REPORT" || rc=$?
         fi

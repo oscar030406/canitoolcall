@@ -1,7 +1,7 @@
 """Shared output filtering for the probe and the Action (including older CLI releases).
 
 Keep this module standalone and standard-library only. The Action runs it directly
-on the JSON stream, before writing any artifact or rendering a Markdown summary.
+to filter CLI diagnostics and JSON before writing logs, artifacts or summaries.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -95,13 +96,28 @@ def redact_report(report: dict[str, Any], key: str) -> dict[str, Any]:
     return result
 
 
-def _filter_action_report(path: Path) -> None:
+def _run_action_probe(path: Path, command: list[str]) -> int:
+    """Filter the two streams independently, keeping the key out of command arguments."""
     key = os.environ[os.environ.get("CTC_KEY_ENV") or "CANITOOLCALL_API_KEY"]
-    data = sys.stdin.buffer.read()
-    if data:  # The CLI produces no JSON on a usage or connectivity error.
-        report = redact_report(json.loads(data), key)
+    proc = subprocess.run(command, capture_output=True, check=False)
+    forms = key_forms(key)
+    for line in proc.stderr.decode("utf-8", errors="replace").splitlines():
+        print(_scrub(line, forms), file=sys.stderr)
+
+    if not proc.stdout.strip():
+        # Usage, installation and connectivity errors can prevent a report.
+        if not proc.stderr.strip():
+            print("Probe produced no report or diagnostic.", file=sys.stderr)
+        return proc.returncode or 2
+    try:
+        report = redact_report(json.loads(proc.stdout), key)
         path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        # Never quote an invalid report or a potentially sensitive exception.
+        print("Could not produce a sanitized probe report.", file=sys.stderr)
+        return 2
+    return proc.returncode
 
 
 if __name__ == "__main__":
-    _filter_action_report(Path(sys.argv[1]))
+    sys.exit(_run_action_probe(Path(sys.argv[1]), sys.argv[2:]))

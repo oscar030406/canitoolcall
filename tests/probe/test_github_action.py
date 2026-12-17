@@ -281,7 +281,7 @@ def _run_action(
     if legacy:
         # Simulate a previous release that quotes a credential in both output streams.
         (bin_dir / "uvx").write_text(
-            '#!/bin/sh\necho "$TEST_KEY" >&2\n'
+            '#!/bin/sh\necho "server rejected Bearer $TEST_KEY" >&2\n'
             'printf \'{"model":"m","outcomes":[{"status":"fail","detail":"%s"}]}\' "$TEST_KEY"\nexit 1\n'
         )
     # uv run --no-project --python SPEC SCRIPT ARGS...  ->  python SCRIPT ARGS...
@@ -375,6 +375,8 @@ def test_keyed_action_filters_before_logging_and_upload(mock_openai: Any, tmp_pa
     assert "***" in report
     assert key not in report + result["log"] + result["summary"]
     assert "Problems" in result["summary"]
+    if legacy:
+        assert "server rejected ***" in result["log"]
 
 
 @needs_bash
@@ -387,3 +389,29 @@ def test_action_rejects_conflicting_key_selection_before_sending(mock_openai: An
     assert not mock_openai.requests and not result["report"].exists()
     assert "api-key-env input" in result["log"]
     assert "dummy-value" not in result["log"] + result["summary"]
+
+
+@needs_bash
+def test_keyed_unreachable_endpoint_keeps_reason(tmp_path: Path) -> None:
+    key = "not-a-real-secret"
+    result = _run_action(tmp_path, f"http://127.0.0.1:{_closed_port()}/v1", key=key)
+    assert result["outputs"]["exit-code"] == "2"
+    assert "cannot reach" in result["log"]
+    assert "no report" in result["summary"] and not result["report"].exists()
+    assert key not in result["log"] + result["summary"]
+
+
+@needs_bash
+def test_keyed_usage_error_filters_encoded_key(tmp_path: Path) -> None:
+    from urllib.parse import quote
+
+    key = "dummy+secret/key=123"
+    encoded = quote(key, safe="")
+    result = _run_action(
+        tmp_path, "http://127.0.0.1:1/v1", api_key_env="TEST_KEY", key=key, args=f"--timeout {encoded}"
+    )
+    assert result["outputs"]["exit-code"] == "2"
+    assert "--timeout" in result["log"] and "***" in result["log"]
+    assert not result["report"].exists()
+    for value in (key, encoded):
+        assert value not in result["log"] + result["summary"]
