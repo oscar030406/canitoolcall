@@ -5,6 +5,7 @@
 Use it to answer "will this model's tool calls parse correctly on this engine?", to test a live OpenAI-compatible server, or to verify a parser fix.
 
 ## Quick use
+- Look up a model: `uvx canitoolcall lookup deepseek-ai/DeepSeek-V3.2 --engine ollama --json`. Check each cell's scope before citing its status. A family fallback gives no model verdict. When present, `evidence.basis` distinguishes direct, shared, mixed and unscored cases. Include the engine pin, run date and result URL.
 - Check a server: `uvx canitoolcall probe --base-url http://localhost:11434/v1 --model qwen3:8b`
 - Ask from an agent over MCP: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp` (stdio; tools `lookup`, `list_families`, `list_engines`, `probe`; probe reaches loopback only and sends no API key unless the operator allows it with `--allow-base-url` / `--allow-api-key-env VAR=URL`; config in the README)
 - Check a server in GitHub Actions: `uses: redd34/canitoolcall@v0` ([docs](https://github.com/redd34/canitoolcall/blob/main/docs/github-action.md))

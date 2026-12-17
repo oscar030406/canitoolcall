@@ -136,14 +136,13 @@ def test_lookup_only_rejects_probe_configuration(policy: list[str], capsys: pyte
     assert "--lookup-only cannot be combined" in capsys.readouterr().err
 
 
-def test_lookup_matches_the_cli_answer(matrix_path: Path) -> None:
-    from canitoolcall.lookup import lookup as lookup_matrix
-
+def test_lookup_matches_the_cli_answer(matrix_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     err, data, _ = call("lookup", {"name": "acme/alpha-7b", "engine": "VLLM"}, matrix=matrix_path)
     assert not err
     assert data["family"] == "alpha" and data["matched_by"] == "model name"
     assert [c["engine"] for c in data["cells"]] == ["vllm"]
-    assert data == lookup_matrix(MATRIX, "acme/alpha-7b", "VLLM")
+    assert main(["lookup", "acme/alpha-7b", "--engine", "VLLM", "--matrix", str(matrix_path), "--json"]) == 0
+    assert data == json.loads(capsys.readouterr().out)
 
     err, data, _ = call("lookup", {"name": "alpha"}, matrix=matrix_path)
     assert not err and [c["status"] for c in data["cells"]] == ["fail", "pass"]  # sglang, vllm

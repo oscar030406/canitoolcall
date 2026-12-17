@@ -18,12 +18,14 @@ from canitoolcall.fixtures import fixtures_digest, load_fixtures
 from canitoolcall.lookup import lookup
 from canitoolcall.matrix import (
     Matrix,
+    anchor_for,
     build_matrix,
     case_status,
     cell_path,
     check_stats,
     load_results,
     matrix_json,
+    model_path,
     render_site,
     repro_command,
 )
@@ -522,7 +524,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.2"
+    assert data["schema_version"] == "1.3"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -868,6 +870,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
     skipped = {**empty, "unsupported": 2}
     for model, basis in (("org/A", "direct"), ("org/A2", "shared")):
         assert fam["models"][model] == {
+            "page": model_path("vllm", "0.30.0", "fam", model),
             "status": "pass",
             "counts": passed,
             "pass_rate": 1.0,
@@ -879,12 +882,17 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
             },
         }
     assert fam["models"]["org/B"] == {
+        "page": model_path("vllm", "0.30.0", "fam", "org/B"),
         "status": "unsupported",
         "counts": skipped,
         "pass_rate": None,
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
-    # Older documents remain valid without a digest flag or evidence.
+    # Older documents remain valid without a model page, digest flag or evidence.
+    data["schema_version"] = "1.2"
+    for row in fam["models"].values():
+        del row["page"]
+    jsonschema.validate(data, schema)
     data["schema_version"] = "1.1"
     for cell in data["cells"]:
         del cell["fixtures_digest_matches"]
@@ -948,6 +956,78 @@ def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir
     cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
     row = cell["models"]["Qwen/Qwen3-0.6B"]
     assert row["counts"]["pass"] == row["evidence"]["direct"]["pass"] == 1
+
+
+def test_model_destinations_follow_fixture_membership(tmp_path: Path) -> None:
+    # A passing family includes a supported V3.1 entry and unsupported V3.2 entries.
+    shared = "deepseek/vllm-v31-text-before-call"
+    skipped = ("deepseek/v32-single-call", "deepseek/sglang-v32-text-before-empty-invoke")
+    selected = [f for f in load_fixtures() if f.id in (shared, *skipped)]
+    assert len(selected) == 3
+    family = "deepseek"
+    reason = "Missing <parser> at this pin"
+    cases = (
+        CaseResult(shared, family, Status.PASS, _passing_checks()),
+        *(CaseResult(i, family, Status.UNSUPPORTED, reason=reason) for i in skipped),
+    )
+    run = _run("ollama", "test-pin", cases=cases, digest=fixtures_digest(selected))
+    out = tmp_path / "site"
+    base = "https://example.org/project/"
+    render_site(_write(tmp_path, [run]), out, site_url=base)
+    cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
+    assert cell["status"] == "pass"
+    family_page = out / cell["page"]
+    parsed = _parse(family_page)
+    tags = {attrs["id"] for _, attrs in parsed.tags if "id" in attrs}
+    family_links = {attrs["href"] for tag, attrs in parsed.tags if tag == "a"}
+    sitemap = (out / "sitemap.xml").read_text(encoding="utf-8")
+    for model, row in cell["models"].items():
+        page = out / row["page"]
+        assert "../../../" + row["page"] in family_links
+        assert f"<loc>{base}{row['page']}</loc>" in sitemap
+        rendered = _parse(page)
+        _assert_accessible(rendered)
+        html = page.read_text(encoding="utf-8")
+        assert f'<link rel="canonical" href="{base}{row["page"]}">' in html
+        assert f"<h1>{model} " in html and "ollama test-pin" in html and run.run.finished_at in html
+        targets = {href for tag, attrs in rendered.tags if tag == "a" and (href := attrs["href"]) and "#f-" in href}
+        expected = {anchor_for(f.id) for f in selected if model in f.models}
+        assert targets == {"../../../../" + cell["page"] + "#" + anchor for anchor in expected}
+        assert expected <= tags
+        if model == "deepseek-ai/DeepSeek-V3.2":
+            assert row["status"] == "unsupported"
+            assert "Unscored." in html and "2 unsupported" in html and "100% strict pass" not in html
+            assert html.count("Missing &lt;parser&gt; at this pin") == 1
+        elif model == "deepseek-ai/DeepSeek-V3.1-Terminus":
+            assert "Shared format only." in html and "100% strict pass" in html
+        else:
+            assert "Direct evidence." in html
+
+
+def test_model_page_diagnoses_failure_and_retires_stale_links(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    out = tmp_path / "site"
+    results = _write(tmp_path, [run])
+    render_site(results, out, fixtures_dir=sample_fixtures_dir)
+    page = out / model_path(run.engine.name, run.engine.version, fixture.family, fixture.reference_model)
+    html = page.read_text(encoding="utf-8")
+    assert "expected_match" in html and "tool_calls[0].arguments differ" in html
+    assert "Scenarios and replay modes" in html and html.count("Parallel calls with reasoning") == 1
+    assert 'rel="canonical"' not in html
+    # A later build with unverifiable metadata must withdraw the previously valid page.
+    user_page = page.with_name("personal-abcdef012345.html")
+    user_page.write_text("Unrelated file", encoding="utf-8")
+    render_site(results, out, fixtures_dir=tmp_path / "absent")
+    assert not page.exists()
+    assert user_page.read_text(encoding="utf-8") == "Unrelated file"
+
+
+def test_model_paths_distinguish_sanitized_or_case_folded_ids() -> None:
+    models = ["a/B_c", "a_B/c", "a/b_c"]
+    paths = {model_path("eng", "pin", "family", m).casefold() for m in models}
+    assert len(paths) == len(models)
+    assert ".." not in Path(model_path("eng", "pin", "family", "../escaped")).parts
 
 
 def _doc_with_models() -> dict[str, object]:

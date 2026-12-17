@@ -9,6 +9,8 @@ Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
   pass rates and a drill-down for every non-passing fixture: the failing
   checks and strategies, the observed vs expected parse, the parser
   configuration, and a minimal repro command.
+* ``models/<engine>/<version>/<family>/<model>-<hash>.html``: verified
+  per-model results, with links back to matching fixtures in the family.
 * ``data/<file>.json``: the unmodified results files the site was built from.
 * ``matrix.json``: the aggregated grid, for badges and other tools.
 
@@ -26,6 +28,7 @@ always, and multi-token strategies for engines that stream one token per event
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 import shlex
@@ -592,6 +595,33 @@ def cell_path(engine: str, version: str, family: str) -> str:
     return f"cells/{_safe(engine)}/{_safe(version)}/{_safe(family)}.html"
 
 
+def model_path(engine: str, version: str, family: str, model: str) -> str:
+    """Keep a readable slug and distinguish IDs that collide after sanitizing or case folding."""
+    key = hashlib.sha256(model.encode("utf-8")).hexdigest()[:12]
+    return f"models/{_safe(engine)}/{_safe(version)}/{_safe(family)}/{_safe(model)[:96]}-{key}.html"
+
+
+_MODEL_MARKER = "<!-- CanIToolCall model evidence -->"
+
+
+def _prune_model_pages(out_dir: Path, current: set[Path]) -> None:
+    """A rebuild may withdraw evidence. Retire only pages generated here, never user files."""
+    root = out_dir / "models"
+    if root.is_symlink():
+        return
+    for old in root.rglob("*.html"):
+        if old in current or old.is_symlink() or not old.is_file():
+            continue
+        if not re.fullmatch(r"[a-zA-Z0-9._-]+-[0-9a-f]{12}\.html", old.name):
+            continue
+        if old.resolve() != out_dir.resolve() / old.relative_to(out_dir):
+            continue
+        with old.open("rb") as source:
+            generated = source.read(len(_MODEL_MARKER)) == _MODEL_MARKER.encode()
+        if generated:
+            old.unlink()
+
+
 def _pct(value: float | None) -> str:
     if value is None:
         return "n/a"
@@ -660,7 +690,7 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.2"
+MATRIX_SCHEMA_VERSION = "1.3"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
@@ -710,6 +740,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
         supported = [s for s in COUNTED if counts[s.value]]
         total = sum(counts[s.value] for s in supported)
         out[model] = {
+            "page": model_path(cell.engine, cell.engine_version, cell.family, model),
             "status": (worst_status(supported) if supported else Status.UNSUPPORTED).value,
             "counts": counts,
             "pass_rate": counts[Status.PASS.value] / total if total else None,
@@ -790,7 +821,7 @@ def render_site(
 
     ``fixtures_dir`` (default: :func:`default_fixtures_dir`) supplies model
     attribution and drill-down details. A missing corpus does not stop
-    the build. Files are overwritten, never deleted.
+    the build. Generated badges and model pages are refreshed on each build.
 
     ``site_url`` is the absolute URL the site is published at. When given,
     pages get canonical, ``og:url`` and ``og:image`` links and a ``sitemap.xml``
@@ -799,6 +830,7 @@ def render_site(
     page under a path does not own.)
     """
     from canitoolcall.badges import cell_snippets, write_badges  # badges -> lookup -> matrix
+    from canitoolcall.breakdowns import model_breakdown
 
     base_url = _site_base_url(site_url)
     templates_dir = templates_dir or default_templates_dir()
@@ -868,14 +900,16 @@ def render_site(
     )
 
     cell_tpl = env.get_template("cell.html")
-    for cell in matrix.cells:
+    model_pages: set[Path] = set()
+    for cell, published in zip(matrix.cells, document["cells"], strict=True):
+        models = published.get("models", {})
         cell_run = matrix.run_for(cell.engine, cell.engine_version)
         assert cell_run is not None
         syn = cell_run.run.synthetic_strategies
         views = [
             case_view(c, cell.engine, corpus.fixtures, corpus.root, syn)
             for c in cell.cases
-            if case_status(c, syn) is not Status.PASS or any(k.status is not Status.PASS for k in c.checks)
+            if models or case_status(c, syn) is not Status.PASS or any(k.status is not Status.PASS for k in c.checks)
         ]
         order = {Status.FAIL: 0, Status.ERROR: 1, Status.SOFT_PASS: 2, Status.UNSUPPORTED: 3, Status.PASS: 4}
         views.sort(key=lambda v: (order[v.status], v.fixture_id))
@@ -887,7 +921,9 @@ def render_site(
                 root="../" * rel.count("/"),
                 cell=cell,
                 run=cell_run,
-                views=views,
+                views=[v for v in views if v.status is not Status.PASS or v.stress],
+                passing=[v for v in views if v.status is Status.PASS and not v.stress],
+                models=models,
                 skipped=skipped_summary(cell.cases),
                 data_file=data_files.get((cell.engine, cell.engine_version)),
                 corpus_note=corpus.note,
@@ -899,8 +935,37 @@ def render_site(
             ),
             encoding="utf-8",
         )
+        for model, row in models.items():
+            # Use exactly the row published in matrix.json for the verdict and totals.
+            cases = [c for c in cell.cases if model in fixture_models[c.fixture_id]]
+            reasons = {c.reason for c in cases}
+            path = out_dir / row["page"]
+            if path.resolve() != out_dir.resolve() / row["page"]:
+                raise ValueError(f"unexpected symlink in model page path: {row['page']}")
+            model_pages.add(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                _MODEL_MARKER
+                + "\n"
+                + env.get_template("model.html").render(
+                    root="../" * row["page"].count("/"),
+                    cell=cell,
+                    family_page=rel,
+                    model=model,
+                    row=row,
+                    common_reason=next(iter(reasons)) if len(reasons) == 1 else None,
+                    breakdown=model_breakdown(cases, corpus.fixtures, syn),
+                    views=[v for v in views if model in fixture_models[v.fixture_id]],
+                    fixture_models=fixture_models,
+                    page_url=f"{base_url}{row['page']}" if base_url else None,
+                    **common,
+                ),
+                encoding="utf-8",
+            )
+    _prune_model_pages(out_dir, model_pages)
     if base_url:
-        pages = [base_url] + [f"{base_url}{cell_path(c.engine, c.engine_version, c.family)}" for c in matrix.cells]
+        pages = [base_url] + [f"{base_url}{c['page']}" for c in document["cells"]]
+        pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
     return index
 
