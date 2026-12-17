@@ -198,14 +198,31 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.0"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.1"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at` |
-| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; present only when every case's fixture was in the corpus at build time) |
+| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, evidence?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; present only when every case's fixture was in the corpus at build time) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
+
+### Model evidence (1.1)
+
+A model row still aggregates every fixture listing that repo. Its optional `evidence` object explains which reference model supplied the parser configuration. The first repo in each fixture's `models` array is its reference.
+
+| Field | Meaning |
+|---|---|
+| `reference_models` | Sorted, distinct reference repo IDs across all cases in the row, including unsupported cases and harness errors. |
+| `direct` | Counts by status for fixtures where this repo is the reference. |
+| `shared` | Counts by status for fixtures where another repo is the reference and this repo shares the output format. |
+| `basis` | `direct` or `shared` if only that group has scored cases, `mixed` if both do, and `unscored` if neither does. |
+
+Each group reports `pass`, `soft_pass`, `fail`, `error` and `unsupported`, including zeros. Adding the groups status by status gives the existing `counts`. Only the first three statuses count as scored evidence. The aggregate `pass_rate` retains its original denominator, which includes harness errors and excludes unsupported cases.
+
+For example, a row can have `status: pass` and `basis: shared` even if no scored fixture used that repo as its reference. Direct evidence describes offline parser replay. It says nothing about how often a running model emits that format.
+
+Treat an absent `evidence` field (including 1.0 data) as unknown. If any case in a cell lacks fixture model metadata, the builder omits the entire `models` breakdown for that cell. Attribution uses the build-time corpus. For historical runs, verify the selected fixture digest against the run before relying on it.
 
 ## `badges/`
 

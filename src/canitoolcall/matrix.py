@@ -657,7 +657,7 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.0"
+MATRIX_SCHEMA_VERSION = "1.1"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
@@ -671,12 +671,24 @@ def _family_info(corpus: _Corpus) -> dict[str, Any]:
     return info
 
 
+def _evidence_basis(direct: Mapping[str, int], shared: Mapping[str, int]) -> str:
+    """Only completed conformance verdicts are evidence about a parser."""
+    scored = (Status.PASS.value, Status.SOFT_PASS.value, Status.FAIL.value)
+    has_direct = any(direct[s] for s in scored)
+    has_shared = any(shared[s] for s in scored)
+    if has_direct and has_shared:
+        return "mixed"
+    if has_direct:
+        return "direct"
+    return "shared" if has_shared else "unscored"
+
+
 def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[str, Any] | None:
     """Status, counts and pass rate per model repo, from each case's fixture ``models``.
 
-    None when a case's fixture is missing from the corpus: partial counts would mislead.
+    Omit the whole cell's breakdown if any fixture lacks model metadata.
     """
-    if not cell.cases or any(c.fixture_id not in fixture_models for c in cell.cases):
+    if not cell.cases or any(not fixture_models.get(c.fixture_id) for c in cell.cases):
         return None
     by_model: dict[str, list[CaseResult]] = {}
     for case in cell.cases:
@@ -684,15 +696,26 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             by_model.setdefault(model, []).append(case)
     out: dict[str, Any] = {}
     for model, cases in sorted(by_model.items()):
-        counts = _empty_counts()
+        direct, shared = _empty_counts(), _empty_counts()
+        references: set[str] = set()
         for case in cases:
-            counts[case_status(case, cell.synthetic).value] += 1
+            reference = fixture_models[case.fixture_id][0]
+            references.add(reference)
+            bucket = direct if model == reference else shared
+            bucket[case_status(case, cell.synthetic).value] += 1
+        counts = {key: direct[key] + shared[key] for key in direct}
         supported = [s for s in COUNTED if counts[s.value]]
         total = sum(counts[s.value] for s in supported)
         out[model] = {
             "status": (worst_status(supported) if supported else Status.UNSUPPORTED).value,
             "counts": counts,
             "pass_rate": counts[Status.PASS.value] / total if total else None,
+            "evidence": {
+                "basis": _evidence_basis(direct, shared),
+                "reference_models": sorted(references),
+                "direct": direct,
+                "shared": shared,
+            },
         }
     return out
 
