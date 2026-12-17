@@ -386,6 +386,18 @@ def _user(text: str) -> dict[str, Any]:
     return {"role": "user", "content": text}
 
 
+_WEATHER_COUNTRIES = {"paris": "france", "tokyo": "japan", "lisbon": "portugal"}
+
+
+def _argument_value(tool: str, key: str, value: str) -> str:
+    value = value.strip().casefold()
+    if (tool, key) == ("get_weather", "city"):
+        city, sep, country = value.partition(",")
+        if sep and _WEATHER_COUNTRIES.get(city.strip()) == country.strip():
+            return city.strip()
+    return value
+
+
 def _weather_expectation(*cities: str) -> ProbeExpectation:
     return ProbeExpectation(
         tool_names=("get_weather",) * len(cities),
@@ -1382,8 +1394,8 @@ def evaluate_with_warnings(
         for tool, fields in exp.argument_values.items():
             for key, expected in fields.items():
                 raw = [args.get(key) for name, args in decoded if name == tool]
-                actual = sorted(v.strip().casefold() for v in raw if isinstance(v, str))
-                if len(actual) != len(raw) or actual != sorted(v.strip().casefold() for v in expected):
+                actual = sorted(_argument_value(tool, key, v) for v in raw if isinstance(v, str))
+                if len(actual) != len(raw) or actual != sorted(_argument_value(tool, key, v) for v in expected):
                     problems.append(f"argument value mismatch for {tool}.{key}: expected {list(expected)} in any order")
     if exp.argument_contains:
         values = [s for _, a in decoded for s in _strings(a)]

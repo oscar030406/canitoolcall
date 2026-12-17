@@ -302,6 +302,12 @@ def test_parallel_call_dropped_in_stream(mock_openai: Any) -> None:
         ("parallel-calls", ("Paris", "Paris"), "argument value mismatch for get_weather.city"),
         ("parallel-calls", ("Paris and Tokyo", "Paris"), "argument value mismatch for get_weather.city"),
         ("parallel-calls", (" Tokyo ", "PARIS"), None),
+        ("single-call", ("Paris, France",), None),
+        ("forced-tool-choice", ("Lisbon, Portugal",), None),
+        ("parallel-calls", ("Tokyo, Japan", " PARIS ,france "), None),
+        ("parallel-calls", ("Paris, France", "Paris"), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris, Japan",), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris, France, Tokyo",), "argument value mismatch for get_weather.city"),
     ],
 )
 def test_weather_expectations_across_apis(
