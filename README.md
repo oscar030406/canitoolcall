@@ -278,7 +278,7 @@ Use `--canitoolcall-fixtures PATH` to test against your own copy of the corpus.
 
 ## Troubleshooting a parser failure
 
-Each guide follows one recorded input through SGLang 1.0.0 and includes a command to reproduce it offline.
+Each guide follows one stored input through SGLang 1.0.0 and includes a command to reproduce it offline.
 
 - [Tool arguments end inside a JSON string](docs/malformed-arguments.md) with a literal end marker in Kimi K2.6.
 - [Reasoning arrives but the tool call is missing](docs/missing-call-after-reasoning.md) with a gpt-oss Harmony header.

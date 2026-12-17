@@ -10,9 +10,11 @@ A client receives reasoning but an empty `tool_calls` list. Check the original m
 <|end|><|start|>assistant to=functions.search<|channel|>commentary <|constrain|>json<|message|>{"query": "weather Paris"}
 ```
 
-**Why the call went missing.** SGLang 1.0.0's gpt-oss detector does not recognise a recipient in the role header. The [November triage](../results/2026-11-15/triage.py#L221-L224) recorded the same issue on SGLang 0.5.20 as `sglang-gpt-oss-role-header-recipient`. Harmony permits both positions. History renderers put the recipient next to `assistant`, as shown above. Models normally generate it after the channel, in the form SGLang parses.
+**Why the call went missing.** SGLang 1.0.0's gpt-oss detector does not recognise a recipient in the role header. The [November triage](../results/2026-11-15/triage.py#L221-L224) recorded the same issue on SGLang 0.5.20 as `sglang-gpt-oss-role-header-recipient`. [SGLang PR #44780](https://github.com/sgl-project/sglang/pull/44780) proposes support for this header form.
 
-The [channel-first example](../fixtures/gpt-oss/imported.jsonl#L20) passed in the same SGLang 1.0.0 run. Its header starts with `<|start|>assistant<|channel|>commentary to=functions.get_weather`. Check the position of `to=` before assuming the server loses all calls after reasoning.
+Harmony permits both positions. History renderers put the recipient next to `assistant`, as shown above. Models normally generate it after the channel, in the form SGLang parses.
+
+The control fixture [`gpt-oss/harmony-spec-receiving-tool-calls`](../fixtures/gpt-oss/imported.jsonl#L20) passed in the same SGLang 1.0.0 run. It also has reasoning followed by a call. Its call header starts with `<|start|>assistant<|channel|>commentary to=functions.get_weather`. Check the position of `to=` before assuming the server loses all calls after reasoning.
 
 SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt-oss-20b` tokenizer at `6cee5e8`, reasoning enabled, `tool_choice=auto` and `skip_special_tokens=false`. The adapter appended the `<|call|>` stop token, which the engine kept.
 
@@ -65,6 +67,6 @@ PYTHON
 
 ## Check another failure
 
-1. Locate the end of reasoning and the next message's recipient, channel and stop token. Check which header form the template produced.
+1. Locate the end of reasoning and the next message's recipient, channel and stop token. Check which header form the model output uses.
 2. Compare `reasoning_content`, `content` and `tool_calls` separately. A complete reasoning field and a clean content field can coexist with a lost call.
 3. If you have sanitized wire events, check for structured tool deltas before blaming the client. If they are present, inspect how the client combines them. If they are absent, compare the parser configuration and original output with the fixture. Never execute a call inferred from free text.
