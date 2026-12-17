@@ -58,8 +58,12 @@
           "checks": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } } },
           "run_at": { "type": "string" },
           "page": { "type": "string", "description": "Cell page path relative to the site root." },
+          "fixtures_digest_matches": {
+            "type": "boolean",
+            "description": "Since 1.2. True when the build-time fixtures selected by this entire run match its recorded digest. False also covers missing fixtures. Absent means unknown."
+          },
           "models": {
-            "description": "Optional per-model results: model repo id -> status, counts and pass_rate over the cell's cases whose fixture lists that model in its `models`. A fixture listing several models counts for each. Present only when every case's fixture was in the corpus at build time.",
+            "description": "Optional per-model results: model repo id -> status, counts and pass_rate over the cell's cases whose fixture lists that model in its `models`. A fixture listing several models counts for each. Since 1.2 the builder requires a matching run digest and complete model metadata for the cell.",
             "type": "object",
             "additionalProperties": {
               "type": "object",

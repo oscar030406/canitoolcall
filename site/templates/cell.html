@@ -26,9 +26,11 @@
   <dt>Platform</dt><dd>{{ run.run.platform }}, Python {{ run.run.python }}, canitoolcall {{ run.canitoolcall_version }}</dd>
   <dt>Strategies</dt><dd>{{ run.run.strategies|join(", ") }} (normalization <code>{{ run.run.normalization }}</code>){% if run.run.synthetic_strategies %}; not counted for this engine: {{ run.run.synthetic_strategies|join(", ") }}{% endif %}</dd>
   <dt>Fixtures digest</dt><dd><code>{{ run.run.fixtures_digest }}</code>
-    {% if have_corpus %}
-      {% if digest_matches %}<span class="ok-note">the fixture corpus used for this site matches the run</span>
-      {% else %}<span class="warn-note">the fixture corpus has changed since this run; raw outputs below are the current versions</span>{% endif %}
+    {% if digest_matches %}
+      <span class="ok-note">The selected fixture corpus matches the run.</span>
+    {% else %}
+      <span class="warn-note">The selected fixtures could not be verified against this run. Family results only.
+      {% if have_corpus %}Raw outputs, expected parses and fixture records below come from the current corpus.{% endif %}</span>
     {% endif %}
   </dd>
   {% if run.engine.details %}

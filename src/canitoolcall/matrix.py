@@ -14,8 +14,8 @@ Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
 
 The matrix is built ONLY from real run files. The fixture corpus is read
 optionally, to show a failing fixture's raw output and expected parse next
-to what the engine produced; whether the corpus still matches the run's
-``fixtures_digest`` is stated on the page.
+to what the engine produced. Only runs whose selected corpus still matches
+``fixtures_digest`` get a per-model breakdown.
 
 Only realistic chunking strategies count toward a status. Synthetic
 strategies are reported separately (see docs/DESIGN.md): ``char:<seed>``
@@ -630,8 +630,11 @@ def _load_corpus(fixtures_dir: Path | None) -> _Corpus:
 
 
 def _digest_matches(run: RunResults, corpus: _Corpus) -> bool:
+    """Check the complete run selection, including unsupported cases, across all families."""
     ids = {c.fixture_id for c in run.cases}
-    if not ids or not ids <= corpus.fixtures.keys():
+    if not ids or len(ids) != len(run.cases) or not ids <= corpus.fixtures.keys():
+        return False
+    if any(corpus.fixtures[c.fixture_id].family != c.family for c in run.cases):
         return False
     return fixtures_digest(corpus.fixtures[i] for i in ids) == run.run.fixtures_digest
 
@@ -657,7 +660,7 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.1"
+MATRIX_SCHEMA_VERSION = "1.2"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
@@ -724,12 +727,23 @@ def matrix_json(
     matrix: Matrix,
     family_info: Mapping[str, Any] | None = None,
     fixture_models: Mapping[str, Sequence[str]] | None = None,
+    *,
+    verified_runs: Collection[tuple[str, str]] = (),
 ) -> dict[str, Any]:
     """The aggregated grid as plain JSON (written to ``matrix.json``).
 
-    ``fixture_models`` maps fixture ids to their ``models``; with it, each cell
-    whose fixtures are all known gets per-model results under ``models``.
+    ``fixture_models`` maps fixture ids to their ``models``. IDs alone cannot
+    verify attribution. Only include (engine, version) in ``verified_runs``
+    when the selected fixtures match the digest of that column's run.
     """
+
+    def attribution(cell: Cell) -> dict[str, Any]:
+        verified = (cell.engine, cell.engine_version) in verified_runs
+        result: dict[str, Any] = {"fixtures_digest_matches": verified}
+        if verified and (models := _per_model(cell, fixture_models or {})):
+            result["models"] = models
+        return result
+
     return {
         "schema_version": MATRIX_SCHEMA_VERSION,
         "canitoolcall_version": __version__,
@@ -757,7 +771,7 @@ def matrix_json(
                 "checks": {k.check: dict(k.counts) for k in c.checks},
                 "run_at": c.run_at,
                 "page": cell_path(c.engine, c.engine_version, c.family),
-                **({"models": m} if (m := _per_model(c, fixture_models or {})) else {}),
+                **attribution(c),
             }
             for c in matrix.cells
         ],
@@ -774,9 +788,9 @@ def render_site(
 ) -> Path:
     """Render the static site; returns the path of ``index.html``.
 
-    ``fixtures_dir`` (default: :func:`default_fixtures_dir`) is only used to
-    show raw outputs and expected parses in the drill-down; a missing corpus
-    does not stop the build. Files are overwritten, never deleted.
+    ``fixtures_dir`` (default: :func:`default_fixtures_dir`) supplies model
+    attribution and drill-down details. A missing corpus does not stop
+    the build. Files are overwritten, never deleted.
 
     ``site_url`` is the absolute URL the site is published at. When given,
     pages get canonical, ``og:url`` and ``og:image`` links and a ``sitemap.xml``
@@ -818,9 +832,9 @@ def render_site(
         (out_dir / "spec").mkdir(exist_ok=True)
         shutil.copyfile(schema, out_dir / "spec" / "matrix.schema.json")
     fixture_models = {i: fx.models for i, fx in corpus.fixtures.items()}
-    (out_dir / "matrix.json").write_text(
-        _pretty(matrix_json(matrix, _family_info(corpus), fixture_models)) + "\n", encoding="utf-8"
-    )
+    verified_runs = {(r.engine.name, r.engine.version) for r in matrix.runs if _digest_matches(r, corpus)}
+    document = matrix_json(matrix, _family_info(corpus), fixture_models, verified_runs=verified_runs)
+    (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
     engine_checks = {
@@ -843,6 +857,7 @@ def render_site(
             matrix=matrix,
             cell_path=cell_path,
             data_files=data_files,
+            verified_runs=verified_runs,
             engine_checks=engine_checks,
             all_checks=all_checks,
             latest=latest,
@@ -876,7 +891,7 @@ def render_site(
                 skipped=skipped_summary(cell.cases),
                 data_file=data_files.get((cell.engine, cell.engine_version)),
                 corpus_note=corpus.note,
-                digest_matches=_digest_matches(cell_run, corpus),
+                digest_matches=(cell.engine, cell.engine_version) in verified_runs,
                 have_corpus=bool(corpus.fixtures),
                 badges=cell_snippets(matrix, cell, base_url),
                 page_url=f"{base_url}{rel}" if base_url else None,
