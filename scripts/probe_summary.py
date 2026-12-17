@@ -42,11 +42,6 @@ def _column(o: dict[str, Any]) -> str:
     return "stream" if o.get("stream") else "nonstream"
 
 
-def _label(o: dict[str, Any]) -> str:
-    mode = {"equiv": "structural match", "stream": "stream", "nonstream": "non-stream"}[_column(o)]
-    return f"{o.get('scenario_id')} [{mode}]"
-
-
 def _cell(o: dict[str, Any]) -> str:
     status = escape(o.get("status")) + ("\\*" if o.get("warnings") else "")
     return f"**{status}**" if o.get("status") in ("fail", "error") else status
@@ -63,29 +58,44 @@ def render(report: dict[str, Any], exit_code: str | None = None) -> str:
     head = ", ".join(f"{int(counts.get(k, 0))} {k}" for k in STATUSES)
     if exit_code is not None:
         head += f" (exit code {escape(exit_code)})"
+    # Older reports only covered Chat Completions and omitted the API field.
+    api_column = any(o.get("api", "chat") != "chat" for o in outcomes)
+
+    def label(o: dict[str, Any]) -> str:
+        mode = {"equiv": "structural match", "stream": "stream", "nonstream": "non-stream"}[_column(o)]
+        if api_column:
+            mode = f"{o.get('api', 'chat')} {mode}"
+        return escape(f"{o.get('scenario_id')} [{mode}]")
+
+    headers = ["scenario", "non-stream", "stream", "structural match"]
+    if api_column:
+        headers.insert(0, "api")
     out = [
         f"### CanIToolCall probe: {head}",
         "",
         f"Model {escape(report.get('model'))} at {escape(report.get('base_url'))}, "
         f"canitoolcall {escape(report.get('canitoolcall_version'))}.",
         "",
-        "| scenario | non-stream | stream | structural match |",
-        "|---|---|---|---|",
+        "| " + " | ".join(headers) + " |",
+        "|---" * len(headers) + "|",
     ]
-    cells: dict[str, dict[str, str]] = {}
+    cells: dict[tuple[str, str], dict[str, str]] = {}
     for o in outcomes:
-        cells.setdefault(str(o.get("scenario_id")), {})[_column(o)] = _cell(o)
-    for sid, row in cells.items():
-        out.append("| " + " | ".join([escape(sid), *(row.get(c, "-") for c in COLUMNS)]) + " |")
+        key = (str(o.get("api", "chat")), str(o.get("scenario_id")))
+        cells.setdefault(key, {})[_column(o)] = _cell(o)
+    for (api, sid), row in cells.items():
+        fields = [escape(api), escape(sid)] if api_column else [escape(sid)]
+        fields.extend(row.get(c, "-") for c in COLUMNS)
+        out.append("| " + " | ".join(fields) + " |")
 
     problems = [o for o in outcomes if o.get("status") in ("fail", "error")]
     if problems:
         out += ["", "**Problems**", ""]
-        out += [f"- {escape(_label(o))} {escape(o.get('status'))}: {_detail(o.get('detail'))}" for o in problems]
+        out += [f"- {label(o)} {escape(o.get('status'))}: {_detail(o.get('detail'))}" for o in problems]
     warned = [(o, w) for o in outcomes for w in o.get("warnings") or []]
     if warned:
         out += ["", "**Warnings** (marked \\*, they do not affect the exit code)", ""]
-        out += [f"- {escape(_label(o))}: {_detail(w)}" for o, w in warned]
+        out += [f"- {label(o)}: {_detail(w)}" for o, w in warned]
     return "\n".join(out) + "\n"
 
 
