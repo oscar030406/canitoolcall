@@ -34,11 +34,34 @@ Nothing is pushed or published from the development machine. The repository, the
   - Create an environment named `pypi`, and add required reviewers so a release needs an approval.
 - [ ] Protect `main`: require the `ci` checks to pass before merging.
 - [ ] Run **Actions → nightly → Run workflow** once by hand. Check that:
-  - each engine job either uploads a results file or shows a "not run" notice;
-  - the site builds;
+  - each engine job uploads a report (only `mlx_lm.sh` exiting 3 can supply a platform skip instead);
+  - the site job summary confirms validation and the site builds;
   - the Pages URL works.
 
   Then put that URL into `README.md` in place of the matrix link placeholder.
+
+### Troubleshoot a stopped nightly
+
+The [nightly workflow](../.github/workflows/nightly.yml) keeps available
+`results-*` artifacts for 90 days, including reports from failed replays.
+Check the job summaries for the failed stage and the corresponding log for
+details. A failed engine job, incomplete reports or a failed site build
+prevents Pages deployment. The public matrix, badges and timestamps stay
+at the last successful deployment. Parser failures count as results.
+
+For an offline dry run, unpack one run's report files into an empty
+`nightly-results/` and check out the same revision. Run the following in
+Bash. Add `--skip mlx_lm` to the validator only if that run supplied
+`mlx_lm.setup-exit` containing `3`.
+
+```sh
+out=$(mktemp -d)
+uv run python scripts/validate_nightly.py --results nightly-results &&
+  uv run canitoolcall matrix --results nightly-results --out "$out"
+```
+
+Repeat with a required engine report left out of the local copy. Validation
+must fail before rendering, leaving the previous build in `$out` untouched.
 
 ## 3. PyPI (trusted publishing, no API token)
 
