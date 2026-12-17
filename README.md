@@ -280,6 +280,14 @@ Use `--canitoolcall-fixtures PATH` to test against your own copy of the corpus.
 - the exact parser configuration
 - a one-line command that replays just that fixture (`--id`)
 
+## Troubleshooting a parser failure
+
+Each guide follows one stored input through SGLang 1.0.0 and includes a command to reproduce it offline.
+
+- [Tool arguments end inside a JSON string](docs/malformed-arguments.md) with a literal end marker in Kimi K2.6.
+- [Reasoning arrives but the tool call is missing](docs/missing-call-after-reasoning.md) with a gpt-oss Harmony header.
+- [Three calls become one](docs/gemma4-streaming.md) when Gemma 4 calls the same tool repeatedly.
+
 ## FAQ
 
 **Is this a model benchmark?** No. The fixtures are what a model *already wrote*; CanIToolCall only checks whether the engine parses that text correctly. A model can be excellent at tool use and still look broken behind a buggy parser.
