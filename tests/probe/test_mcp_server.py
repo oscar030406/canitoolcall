@@ -1,4 +1,4 @@
-"""In-process MCP client <-> `canitoolcall mcp` server tests.
+"""Stdio and in-process MCP client <-> `canitoolcall mcp` server tests.
 
 The matrix is a tiny hand-written file in a tmp dir (mock data, not results) and the probe talks to the mock
 OpenAI-compatible server from ``conftest.py``. No real network and no real key.
@@ -7,6 +7,7 @@ OpenAI-compatible server from ``conftest.py``. No real network and no real key.
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from mcp import Client
+from mcp import Client, StdioServerParameters
 
 from canitoolcall.cli import EXIT_ERROR, main
 from canitoolcall.mcp_server import DENIED, MAX_ERROR_DETAIL, ProbePolicy, build_server
@@ -98,6 +99,41 @@ def test_lists_the_four_tools(matrix_path: Path) -> None:
 
     anyio.run(go)
     assert sorted(names) == ["list_engines", "list_families", "lookup", "probe"]
+
+
+def test_lookup_only_stdio(matrix_path: Path, mock_openai: MockOpenAI) -> None:
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "canitoolcall", "mcp", "--lookup-only", "--matrix", str(matrix_path)],
+    )
+
+    async def go() -> None:
+        async with Client(server, read_timeout_seconds=15) as client:
+            assert "probe" not in (client.instructions or "")
+            tools = (await client.list_tools()).tools
+            assert sorted(t.name for t in tools) == ["list_engines", "list_families", "lookup"]
+            assert all(t.annotations and t.annotations.read_only_hint for t in tools)
+            # Even a caller that cached the default tool list cannot invoke probe by name.
+            denied = await client.call_tool("probe", {"base_url": mock_openai.base_url, "model": "mock-model"})
+            assert denied.is_error
+            assert "Unknown tool: probe" in " ".join(getattr(c, "text", "") for c in denied.content)
+            families = await client.call_tool("list_families", {})
+            engines = await client.call_tool("list_engines", {})
+            row = await client.call_tool("lookup", {"name": "alpha", "engine": "vllm"})
+            assert families.structured_content["families"][0]["slug"] == "alpha"
+            assert engines.structured_content["engines"][0]["name"] == "sglang"
+            assert row.structured_content["cells"][0]["status"] == "pass"
+
+    anyio.run(go)
+    assert not mock_openai.requests
+
+
+@pytest.mark.parametrize(
+    "policy", [["--allow-base-url", "http://localhost"], ["--allow-api-key-env", "KEY=http://localhost"]]
+)
+def test_lookup_only_rejects_probe_configuration(policy: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["mcp", "--lookup-only", *policy]) == EXIT_ERROR
+    assert "--lookup-only cannot be combined" in capsys.readouterr().err
 
 
 def test_lookup_matches_the_cli_answer(matrix_path: Path) -> None:
