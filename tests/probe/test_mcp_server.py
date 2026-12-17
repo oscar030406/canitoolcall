@@ -568,6 +568,8 @@ def test_key_echoed_in_response_content_is_redacted_everywhere(
         base64.b64encode(f"Bearer {key}".encode()).decode(),
         quote(key, safe=""),
         quote(f"Bearer {key}", safe=""),
+        quote(key, safe="").replace("%2B", "%2b").replace("%2F", "%2f").replace("%3D", "%3d"),
+        base64.b64encode(f"user:{key}".encode()).decode(),
     ]
 
     def respond(h: Any, headers: dict[str, str]) -> None:

@@ -50,7 +50,7 @@ inputs:
 
 outputs:
   exit-code:
-    description: "The probe's exit code: 0 all passed, 1 a scenario failed or errored, 2 usage error or unreachable endpoint."
+    description: "0 all passed, 1 a scenario failed or errored, 2 setup, usage or connectivity failure."
     value: ${{ steps.probe.outputs.exit-code }}
   report:
     description: Path of the JSON report.
@@ -116,6 +116,8 @@ runs:
         else
           uvx --from "$spec" canitoolcall "${cmd[@]}" --json "$CTC_REPORT" || rc=$?
         fi
+        # uvx can exit 1 during installation, before any scenario ran.
+        if [[ ! -s "$CTC_REPORT" ]]; then rc=2; fi
         echo "::$token::"
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
 
@@ -142,6 +144,6 @@ runs:
         CTC_RC: ${{ steps.probe.outputs.exit-code }}
       run: |
         if [[ "$CTC_RC" != 0 ]]; then
-          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: usage error or unreachable endpoint)"
+          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: setup, usage or connectivity failure)"
           exit "$CTC_RC"
         fi

@@ -271,6 +271,7 @@ def _run_action(
     stale: bool = True,
     key: str = "",
     legacy: bool = False,
+    uvx_script: str = "",
     args: str = "",
 ) -> dict[str, Any]:
     """Run the probe and summary steps in ``tmp_path``; return their outputs and the summary."""
@@ -284,6 +285,8 @@ def _run_action(
             '#!/bin/sh\necho "server rejected Bearer $TEST_KEY" >&2\n'
             'printf \'{"model":"m","outcomes":[{"status":"fail","detail":"%s"}]}\' "$TEST_KEY"\nexit 1\n'
         )
+    if uvx_script:
+        (bin_dir / "uvx").write_text("#!/bin/sh\n" + uvx_script)
     # uv run --no-project --python SPEC SCRIPT ARGS...  ->  python SCRIPT ARGS...
     (bin_dir / "uv").write_text(f'#!/bin/sh\nshift 4\nexec "{sys.executable}" "$@"\n')
     for f in bin_dir.iterdir():
@@ -415,3 +418,49 @@ def test_keyed_usage_error_filters_encoded_key(tmp_path: Path) -> None:
     assert not result["report"].exists()
     for value in (key, encoded):
         assert value not in result["log"] + result["summary"]
+
+
+@needs_bash
+@pytest.mark.parametrize("key", ["", "test-secret-do-not-log"])
+def test_installation_failure_without_report_is_not_a_scenario_failure(tmp_path: Path, key: str) -> None:
+    result = _run_action(
+        tmp_path,
+        "http://127.0.0.1:1/v1",
+        api_key_env="TEST_KEY",
+        key=key,
+        uvx_script='echo "uvx could not install package $TEST_KEY" >&2\nexit 1\n',
+    )
+    assert result["outputs"]["exit-code"] == "2"
+    assert "uvx could not install package" in result["log"]
+    assert "setup" in result["summary"] and not result["report"].exists()
+    if key:
+        assert key not in result["log"] + result["summary"]
+        assert "***" in result["log"]
+
+
+@needs_bash
+def test_legacy_responses_snippet_inside_diagnostic_is_omitted(tmp_path: Path) -> None:
+    key = "dummy-secret-at-cut-123"
+    fragment = key[:15]
+    detail = (
+        f"tool call 0: response.function_call_arguments.done has '{'x' * 65 + fragment}', the deltas add up to '{{}}'"
+    )
+    prose = "expected no content, got 'example' is a diagnostic"
+    blob = json.dumps(
+        {
+            "model": "m",
+            "outcomes": [{"status": "fail", "detail": detail}, {"status": "pass", "observed": {"content": prose}}],
+        }
+    )
+    result = _run_action(
+        tmp_path,
+        "http://127.0.0.1:1/v1",
+        key=key,
+        uvx_script=f"echo \"{detail}\" >&2\ncat <<'END'\n{blob}\nEND\nexit 1\n",
+    )
+    assert result["outputs"]["exit-code"] == "1"
+    report = result["report"].read_text(encoding="utf-8")
+    assert json.loads(report)["outcomes"][1]["observed"]["content"] == prose
+    for text in [result["log"], result["summary"], report]:
+        assert fragment not in text
+        assert "snippet omitted" in text

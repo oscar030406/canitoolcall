@@ -68,3 +68,35 @@ def test_mismatch_diagnostic_never_quotes_a_partial_key(mock_openai: Any) -> Non
     report = probe(mock_openai.base_url, "m", api_key=key, apis=("responses",), scenarios=BUILTIN_SCENARIOS[:1])
     assert "response.function_call_arguments.done" in report.render_text()
     assert key[:20] not in report.render_text() + json.dumps(report.to_dict())
+
+
+@pytest.mark.parametrize("user", ["user", "u", "provider-user"])
+def test_trimmed_and_encoded_credentials_in_success_and_error(mock_openai: Any, user: str) -> None:
+    bare = "dummy-Test+encoded/value=23"
+    encoded = quote(bare, safe="").replace("%2B", "%2b").replace("%2F", "%2f").replace("%3D", "%3d")
+    basic = base64.b64encode(f"{user}:{bare}".encode()).decode()
+    variants = (bare, encoded, basic, basic.rstrip("="))
+    echo = " | ".join(variants)
+    mock_openai.override("single-call", content=echo)
+    mock_openai.override("parallel-calls", status=401, error_body=echo)
+    report = probe(
+        mock_openai.base_url, "m", api_key=f" {bare} ", scenarios=BUILTIN_SCENARIOS[:2], stream_modes=(False,)
+    )
+    assert [row.status for row in report.outcomes] == ["pass", "error"]
+    assert report.outcomes[0].observed and report.outcomes[0].observed.content == " | ".join(["***"] * 4)
+    assert "***" in report.render_text()
+    for form in variants:
+        assert form not in report.render_text() + json.dumps(report.to_dict())
+
+
+@pytest.mark.parametrize("key", ["a", "weather", "get"])
+def test_short_key_preserves_public_tool_names_but_filters_echoes(mock_openai: Any, key: str) -> None:
+    mock_openai.override("single-call", content=f"Bearer {key}")
+    report = probe(mock_openai.base_url, "m", api_key=key, scenarios=BUILTIN_SCENARIOS[:1], stream_modes=(False,))
+    row = report.outcomes[0]
+    assert row.status == "pass" and row.observed and row.observed.content == "***"
+    assert row.observed.tool_calls[0].name == "get_weather"
+    assert row.detail and "get_weather" in row.detail
+    assert redact_report(
+        {"outcomes": [{"detail": f"prefix{key}suffix", "observed": {"tool_calls": [{"name": key}]}}]}, key
+    )["outcomes"][0] == {"detail": "prefix***suffix", "observed": {"tool_calls": [{"name": "***"}]}}
