@@ -1,8 +1,20 @@
 # Wishlist
 
-Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-12-15.
+Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-12-17.
 
 **Where this is going:** CanIToolCall should be the thing people and tools consult before trusting tool calling on a local model: a neutral fixture corpus that engines run in their own CI, a matrix that answers "will this model's tool calls parse on this engine?", and a probe that checks the server on your own machine.
+
+## Wave 4 review and handoff
+
+Review these together using a saved matrix and a mock server. They cover the path from a failed CI check to a diagnosis.
+
+| Work item | Reviewer | Acceptance check |
+|---|---|---|
+| P04 · [Minimal probe reports](spec/README.md#probe-summary-json) | CI maintainer | Compare the CLI summary with the Action artifact. Exercise keyed and unkeyed probes, failures and setup errors. No reply or endpoint text should reach the artifact. |
+| A04 · [Diagnostic skill](skills/canitoolcall-diagnose/SKILL.md) | Agent integrations | Try the static JSON fallback. Check the model, evidence scope and engine version before citing a result. |
+| I07 · [Local client](examples/README.md) | Client integrations | Use a saved summary with an unsupported model, then try an unknown model. Review the outreach draft before any contact. |
+
+After review, the release owner can rehearse the release candidate (R03). In parallel, an operator can volunteer a named runtime for the first live pilot (I03). Keep publishing, outreach and live requests separate from the offline checks.
 
 ## How to take an item
 
