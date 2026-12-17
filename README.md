@@ -112,8 +112,8 @@ Here is example output. It comes from the **mock OpenAI-compatible server in the
 $ canitoolcall probe --base-url http://localhost:8011/v1 --model mock-model
 canitoolcall probe  http://localhost:8011/v1  model=mock-model
 
-scenario              non-stream  stream  stream=non-stream
---------------------  ----------  ------  -----------------
+scenario              non-stream  stream  structural match
+--------------------  ----------  ------  ----------------
 single-call           pass        pass    pass
 parallel-calls        pass        fail    pass
 no-call               pass        pass    pass
@@ -136,7 +136,11 @@ problems:
 canitoolcall probe --base-url http://localhost:8000/v1 --model M --api both
 ```
 
-**How it judges.** The model's exact output is unknown, so the checks are structural: a call to the right tool with arguments that match its schema, no format marker (`<tool_call>`, `<|call|>`, `[TOOL_CALLS]`, …) in `content`, tool names or arguments, and the same shape with and without streaming. Inside `reasoning_content`, reasoning delimiters such as `<think>` or Harmony's `<|channel|>` still fail, because a correct reasoning parser always strips them. Tool-call markers such as `<tool_call>` there are only a warning, because models often draft their call while thinking. A result with warnings is shown as `pass*` and the warnings are listed under the table. Warnings do not change the exit code.
+**How it judges.** Each built-in scenario checks the exact number of calls, tool names and argument schemas. Weather calls must include the requested cities, ignoring case and surrounding whitespace. The probe also accepts `París`, `東京` and `Lisboa`. The matching English country name or code (`FR`, `JP`, `PT`) can follow a comma or appear in parentheses, as in `Paris, FR`, `Tokyo (Japan)` or `Lisbon (Portugal)`. Paris also accepts `Île-de-France` before the country. The `parallel-calls` scenario accepts Paris and Tokyo in either order. Two calls for Paris count as a scenario `fail`. For mismatches, the probe quotes short values. With an API key or long values, it shows how many matched. A request error such as HTTP 503 counts as `error` and skips the comparison.
+
+**Structural match** compares tool names and top-level argument keys in call order, plus the presence of content and reasoning. Two responses with different values can pass this column even when a scenario fails. JSON keeps the `stream_equals_nonstream` check ID and labels these rows with `"comparison": "structural"`.
+
+Format markers (`<tool_call>`, `<|call|>`, `[TOOL_CALLS]`, …) in `content`, tool names or arguments fail the scenario. Inside `reasoning_content`, reasoning delimiters such as `<think>` or Harmony's `<|channel|>` still fail, because a correct reasoning parser always strips them. Tool-call markers such as `<tool_call>` there are only a warning, because models often draft their call while thinking. A result with warnings is shown as `pass*` and the warnings are listed under the table. Warnings do not change the exit code.
 
 **Keys and safety.** No API key is sent unless you set one: the key is read from `$CANITOOLCALL_API_KEY`, or from the variable you name with `--api-key-env` (pass `--api-key-env OPENAI_API_KEY` to use that one; it is never read by default, so an exported OpenAI key cannot leak to a third-party endpoint). The key is only sent in the `Authorization` header, only to `--base-url` (redirects are not followed), and is never logged. The probe refuses to send a key over plain `http://` to a host other than localhost unless you pass `--allow-insecure`. Add `--json report.json` to keep a machine-readable report. The exit code is `0` when everything passes, `1` on failures and `2` on usage errors or an unreachable endpoint.
 

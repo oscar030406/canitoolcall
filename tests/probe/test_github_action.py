@@ -76,7 +76,7 @@ SMALL_MARKDOWN = """\
 
 Model mock-model at http\u200b://127.0.0.1:8011/v1, canitoolcall 0.2.0.
 
-| scenario | non-stream | stream | stream=non-stream |
+| scenario | non-stream | stream | structural match |
 |---|---|---|---|
 | single-call | pass | pass\\* | pass |
 | parallel-calls | pass | **fail** | - |
@@ -93,6 +93,25 @@ Model mock-model at http\u200b://127.0.0.1:8011/v1, canitoolcall 0.2.0.
 
 def test_render_small_report_exactly() -> None:
     assert summary.render(SMALL_REPORT) == SMALL_MARKDOWN
+
+
+def test_render_both_apis_keeps_each_verdict_and_labels_details() -> None:
+    report = {
+        **SMALL_REPORT,
+        "summary": {"pass": 3, "fail": 1, "error": 0, "skip": 0},
+        "outcomes": [
+            {**_outcome("parallel-calls", "stream", "fail", "wrong cities"), "api": "chat"},
+            {**_outcome("parallel-calls", "equiv", "pass"), "api": "chat"},
+            {**_outcome("parallel-calls", "stream", "pass", warnings=("missing id",)), "api": "responses"},
+            {**_outcome("parallel-calls", "equiv", "pass"), "api": "responses"},
+        ],
+    }
+    md = summary.render(report)
+    assert "| api | scenario | non-stream | stream | structural match |\n|---|---|---|---|---|" in md
+    assert "| chat | parallel-calls | - | **fail** | pass |" in md
+    assert "| responses | parallel-calls | - | pass\\* | pass |" in md
+    assert "parallel-calls \\[chat stream\\] fail: wrong cities" in md
+    assert "parallel-calls \\[responses stream\\]: missing id" in md
 
 
 def test_render_all_pass_has_no_problem_sections() -> None:

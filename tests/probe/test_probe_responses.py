@@ -110,7 +110,8 @@ def test_both_apis_run_and_render_an_api_column(mock_openai: Any) -> None:
         "scenario",
         "non-stream",
         "stream",
-        "stream=non-stream",
+        "structural",
+        "match",
     ]
     assert [line.split() for line in lines if "single-call" in line] == [
         ["chat", "single-call", "pass", "pass", "pass"],
