@@ -60,3 +60,11 @@ def test_redaction_preserves_schema_and_filters_raw_fields_and_cut_warnings() ->
     clean = redact_report({"outcomes": [row]}, key)["outcomes"][0]
     assert clean["warnings"] == ["last ***"]
     assert clean["observed"]["tool_calls"] == [{"name": "f", "arguments_raw": {"***": "***"}}]
+
+
+def test_mismatch_diagnostic_never_quotes_a_partial_key(mock_openai: Any) -> None:
+    key = "dummy-truncated-0123456789"
+    mock_openai.override("single-call", done_arguments="x" * 60 + key)
+    report = probe(mock_openai.base_url, "m", api_key=key, apis=("responses",), scenarios=BUILTIN_SCENARIOS[:1])
+    assert "response.function_call_arguments.done" in report.render_text()
+    assert key[:20] not in report.render_text() + json.dumps(report.to_dict())

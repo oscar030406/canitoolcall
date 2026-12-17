@@ -264,7 +264,14 @@ def _closed_port() -> int:
 
 
 def _run_action(
-    tmp_path: Path, base_url: str, *, api_key_env: str = "", stale: bool = True, key: str = "", legacy: bool = False
+    tmp_path: Path,
+    base_url: str,
+    *,
+    api_key_env: str = "",
+    stale: bool = True,
+    key: str = "",
+    legacy: bool = False,
+    args: str = "",
 ) -> dict[str, Any]:
     """Run the probe and summary steps in ``tmp_path``; return their outputs and the summary."""
     bin_dir = tmp_path / "bin"
@@ -295,7 +302,8 @@ def _run_action(
         "CTC_BASE_URL": base_url,
         "CTC_MODEL": "mock-model",
         "CTC_KEY_ENV": api_key_env,
-        "CTC_ARGS": "",
+        "CTC_ARGS": args,
+        "ALTERNATE_KEY": "another-dummy-value",
         "CTC_VERSION": __version__,
         "CTC_PACKAGE": "",
         "CTC_REPORT": report.name,
@@ -367,3 +375,15 @@ def test_keyed_action_filters_before_logging_and_upload(mock_openai: Any, tmp_pa
     assert "***" in report
     assert key not in report + result["log"] + result["summary"]
     assert "Problems" in result["summary"]
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    "args", ["--api-key-env ALTERNATE_KEY", "--api-key-env=ALTERNATE_KEY", "--api-k ALTERNATE_KEY"]
+)
+def test_action_rejects_conflicting_key_selection_before_sending(mock_openai: Any, tmp_path: Path, args: str) -> None:
+    result = _run_action(tmp_path, mock_openai.base_url, key="default-dummy-value", args=args)
+    assert result["outputs"]["exit-code"] == "2"
+    assert not mock_openai.requests and not result["report"].exists()
+    assert "api-key-env input" in result["log"]
+    assert "dummy-value" not in result["log"] + result["summary"]

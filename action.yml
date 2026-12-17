@@ -91,6 +91,15 @@ runs:
           fi
         fi
         read -r -d '' -a extra <<< "$CTC_ARGS" || true
+        # Reject key overrides (including argparse abbreviations) before sending any request.
+        for arg in ${extra[@]+"${extra[@]}"}; do
+          case "${arg%%=*}" in
+            --api-|--api-k|--api-ke|--api-key|--api-key-|--api-key-e|--api-key-en|--api-key-env)
+              echo "::error title=canitoolcall probe::Use the api-key-env input to select a key, not args"
+              echo "exit-code=2" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
+        done
         # Set both options last so the filter and the CLI always use the same key and destination.
         key_env="${CTC_KEY_ENV:-CANITOOLCALL_API_KEY}"
         cmd+=(${extra[@]+"${extra[@]}"} --api-key-env "$key_env")

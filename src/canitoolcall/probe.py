@@ -1040,8 +1040,7 @@ class _ResponsesAccumulator(_Accumulator):
             elif slot["done"] != args:
                 self._note(
                     self.problems,
-                    f"tool call {i}: response.function_call_arguments.done has {str(slot['done'])[:80]!r}, "
-                    f"the deltas add up to {args[:80]!r}",
+                    f"tool call {i}: response.function_call_arguments.done differs from the accumulated deltas",
                 )
             calls.append(ParsedToolCall(slot["name"] or "", args))
         streamed = [(c.name, c.arguments_raw) for c in calls]
@@ -1301,7 +1300,10 @@ def evaluate_with_warnings(
         try:
             args = decode_arguments(call.arguments_raw)
         except ValueError as e:
-            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {str(e)[:80]}")
+            # Never quote a truncated server value. A cut can leave a key fragment
+            # in the middle of a longer diagnostic, beyond the final filter's reach.
+            reason = str(e) if len(str(e)) <= 80 else type(e).__name__
+            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {reason}")
             continue
         if not isinstance(args, dict):
             problems.append(f"call {i} ({call.name}) arguments are {type(args).__name__}, not a JSON object")
@@ -1353,7 +1355,7 @@ def evaluate_with_warnings(
     if exp.expect_content is True and not (result.content or "").strip():
         problems.append("expected a content answer, got none")
     if exp.expect_content is False and (result.content or "").strip():
-        problems.append(f"expected no content, got {(result.content or '')[:80]!r}")
+        problems.append("expected no content, got a content answer")
     if exp.expect_reasoning is True and not result.reasoning_content:
         problems.append("expected reasoning_content, got none")
     if exp.expect_reasoning is False and result.reasoning_content:
