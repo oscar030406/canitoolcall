@@ -73,8 +73,23 @@ for mode, result in {"nonstream": observed["nonstream"], **observed["streams"]}.
 PYTHON
 ```
 
-## Where to look next
+## Where the calls merged
 
-Compare each raw `choices[].delta.tool_calls[]` event before [the adapter accumulates it](../src/canitoolcall/adapters/sglang.py#L220-L233) with the events from a matching server request that produced three calls. Track each call’s `index`, function name and argument fragments. The [client-style accumulator](../src/canitoolcall/results.py#L144-L162) concatenates fragments by index and treats a missing index as zero.
+The calls were already sharing an index when SGLang emitted them. A follow-up replay on December 17 printed each `choices[].delta.tool_calls[]` entry before [the adapter accumulates it](../src/canitoolcall/adapters/sglang.py#L220-L233), using the `token` strategy. Call IDs are shortened here.
 
-If the events already reuse or omit an index, trace the detector and serving code that emitted them. If the events keep three distinct indices, inspect the client’s merge logic. The saved report contains the final reconstruction, so the point where the calls merged remains unconfirmed.
+```text
+index 0  id call_128a…  name get_weather
+index 0  id null        arguments {"city": "Paris"}
+index 0  id call_5667…  name get_weather
+index 0  id null        arguments {"city": "London"}
+index 0  id call_69c8…  name get_weather
+index 0  id null        arguments {"city": "Tokyo", "unit": "c"}
+```
+
+Each call has its own ID, but all three use `index: 0`. In SGLang 1.0.0 the [Gemma 4 detector](https://github.com/sgl-project/sglang/blob/v1.0.0/python/sglang/srt/function_call/gemma4_detector.py#L380) looks up `tool_index` by function name, which gives the function's position in the request's `tools` list. The [serving code](https://github.com/sgl-project/sglang/blob/v1.0.0/python/sglang/srt/entrypoints/openai/serving_chat.py#L3818) sends that value as the delta `index`, where a client expects the position of the call in the response. Replaying the same output with another tool listed first moved all three calls to `index: 1`, as this explanation predicts.
+
+A client that joins fragments by index, like our [accumulator](../src/canitoolcall/results.py#L144-L162), therefore merges repeated calls to the same function. This was an offline replay through SGLang's serving code. It has not been checked against a live server.
+
+## Checking another case
+
+Print the raw `choices[].delta.tool_calls[]` events before your client merges them, and track each call's `index`, `id`, function name and argument fragments. If events for different calls share or omit an index, trace the detector and serving code that emitted them. If every call keeps its own index, inspect the client's merge logic.
