@@ -3,6 +3,13 @@
   "$id": "https://redd34.github.io/canitoolcall/spec/matrix.schema.json",
   "title": "CanIToolCall matrix.json",
   "description": "The aggregated family x engine grid written by `canitoolcall matrix` and published as matrix.json. Readers must check schema_version before use (see spec/README.md).",
+  "$defs": {
+    "evidence_counts": {
+      "type": "object",
+      "required": ["pass", "soft_pass", "fail", "error", "unsupported"],
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    }
+  },
   "type": "object",
   "required": ["schema_version", "canitoolcall_version", "families", "engines", "cells"],
   "properties": {
@@ -60,7 +67,27 @@
               "properties": {
                 "status": { "enum": ["pass", "soft_pass", "fail", "error", "unsupported"] },
                 "counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
-                "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+                "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+                "evidence": {
+                  "description": "Since 1.1. Direct counts use this repo as fixture reference (models[0]). Shared counts use another reference. Missing evidence means unknown attribution.",
+                  "type": "object",
+                  "required": ["basis", "reference_models", "direct", "shared"],
+                  "properties": {
+                    "basis": {
+                      "enum": ["direct", "shared", "mixed", "unscored"],
+                      "description": "Which buckets have pass, soft_pass or fail verdicts. Errors and unsupported cases do not establish a basis."
+                    },
+                    "reference_models": {
+                      "description": "Sorted unique fixture reference repo IDs, including unscored cases.",
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "direct": { "$ref": "#/$defs/evidence_counts" },
+                    "shared": { "$ref": "#/$defs/evidence_counts" }
+                  }
+                }
               }
             }
           }

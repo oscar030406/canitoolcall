@@ -21,6 +21,7 @@ from canitoolcall.matrix import (
     cell_path,
     check_stats,
     load_results,
+    matrix_json,
     render_site,
     repro_command,
 )
@@ -461,7 +462,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.0"
+    assert data["schema_version"] == "1.1"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -788,8 +789,6 @@ def test_lookup_failure_messages_are_sanitised() -> None:
 def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
     import jsonschema
 
-    from canitoolcall.matrix import matrix_json
-
     cases = (
         CaseResult("fam/a", "fam", Status.PASS, _passing_checks()),
         CaseResult("fam/b", "fam", Status.UNSUPPORTED, reason="no parser"),
@@ -802,16 +801,76 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
     jsonschema.validate(data, schema)
     fam = next(c for c in data["cells"] if c["family"] == "fam")
     assert fam["status"] == "pass"
-    assert fam["models"]["org/A"] == fam["models"]["org/A2"]
-    assert fam["models"]["org/A"]["status"] == "pass" and fam["models"]["org/A"]["pass_rate"] == 1.0
+    empty = {"pass": 0, "soft_pass": 0, "fail": 0, "error": 0, "unsupported": 0}
+    passed = {**empty, "pass": 1}
+    skipped = {**empty, "unsupported": 2}
+    for model, basis in (("org/A", "direct"), ("org/A2", "shared")):
+        assert fam["models"][model] == {
+            "status": "pass",
+            "counts": passed,
+            "pass_rate": 1.0,
+            "evidence": {
+                "basis": basis,
+                "reference_models": ["org/A"],
+                "direct": passed if basis == "direct" else empty,
+                "shared": passed if basis == "shared" else empty,
+            },
+        }
     assert fam["models"]["org/B"] == {
         "status": "unsupported",
-        "counts": {"pass": 0, "soft_pass": 0, "fail": 0, "error": 0, "unsupported": 2},
+        "counts": skipped,
         "pass_rate": None,
+        "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
+    # A pre-1.1 document remains valid when attribution is absent.
+    data["schema_version"] = "1.0"
+    for row in fam["models"].values():
+        del row["evidence"]
+    jsonschema.validate(data, schema)
     # a case whose fixture is not in the corpus: no per-model data rather than partial counts
     other = next(c for c in data["cells"] if c["family"] == "other")
     assert "models" not in other
+
+
+def test_model_evidence_separates_scored_cases_from_errors_and_unsupported() -> None:
+    cases = (
+        CaseResult("fam/direct", "fam", Status.SOFT_PASS),
+        CaseResult("fam/shared", "fam", Status.FAIL),
+        CaseResult("fam/error", "fam", Status.ERROR, harness_error="timeout"),
+        CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),
+    )
+    models = {
+        "fam/direct": ("org/B", "org/C"),
+        "fam/shared": ("org/A", "org/B"),
+        "fam/error": ("org/C", "org/D"),
+        "fam/skip": ("org/B", "org/C", "org/D"),
+    }
+    cell = matrix_json(build_matrix([_run(cases=cases)]), fixture_models=models)["cells"][0]
+    rows = cell["models"]
+    mixed = rows["org/B"]["evidence"]
+    assert mixed["basis"] == "mixed"
+    assert mixed["reference_models"] == ["org/A", "org/B"]
+    assert mixed["direct"]["soft_pass"] == mixed["direct"]["unsupported"] == mixed["shared"]["fail"] == 1
+    assert rows["org/B"]["status"] == "fail"
+    # A direct harness error cannot turn shared evidence into mixed evidence.
+    assert rows["org/C"]["evidence"]["basis"] == "shared"
+    assert rows["org/C"]["evidence"]["direct"]["error"] == 1
+    assert rows["org/D"]["evidence"]["basis"] == "unscored"
+    assert rows["org/D"]["status"] == "error" and rows["org/D"]["pass_rate"] == 0.0
+    for row in rows.values():
+        evidence = row["evidence"]
+        for status, count in row["counts"].items():
+            assert evidence["direct"][status] + evidence["shared"][status] == count
+
+
+def test_model_evidence_requires_complete_fixture_metadata() -> None:
+    matrix = build_matrix(
+        [_run(cases=(CaseResult("fam/a", "fam", Status.PASS), CaseResult("fam/b", "fam", Status.FAIL)))]
+    )
+    for models in (None, {"fam/a": ("org/A",)}, {"fam/a": ("org/A",), "fam/b": ()}):
+        cell = matrix_json(matrix, fixture_models=models)["cells"][0]
+        assert "models" not in cell
+        assert cell["status"] == "fail" and cell["pass_rate"] == 0.5
 
 
 def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir: Path) -> None:
@@ -819,7 +878,8 @@ def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir
     run = _run(cases=(CaseResult(SAMPLE_ID, "qwen3-hermes", Status.PASS, _passing_checks()),))
     render_site(_write(tmp_path, [run]), out, fixtures_dir=sample_fixtures_dir)
     cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
-    assert cell["models"]["Qwen/Qwen3-0.6B"]["counts"]["pass"] == 1
+    row = cell["models"]["Qwen/Qwen3-0.6B"]
+    assert row["counts"]["pass"] == row["evidence"]["direct"]["pass"] == 1
 
 
 def _doc_with_models() -> dict[str, object]:
