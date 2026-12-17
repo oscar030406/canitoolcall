@@ -9,6 +9,8 @@ The 31B and 12B templates are byte-identical.
 
 **Gemma 3** (2025-03) repos are gated (`gated: manual`), so its official template was **not fetched or verified** here. Engines have no dedicated Gemma 3 tool parser. vLLM ships only a *community* `examples/tool_chat_template_gemma3_pythonic.jinja` that prompts for pythonic calls, parsed with `pythonic`. Gemma 3 should be marked **unverified** until its template is checked with HF access. If it is covered, map it to the pythonic format with provenance "vLLM example template". FunctionGemma is a separate model with its own parser, `functiongemma`.
 
+See [how three parallel Gemma 4 calls became one streamed call on SGLang 1.0.0](../gemma4-streaming.md) for the exact input, parsed results and an offline reproduction.
+
 ## Format
 
 Gemma 4 uses a **custom, non-JSON object notation** inside dedicated tokens:
