@@ -198,7 +198,7 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.1"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.2"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
@@ -222,7 +222,13 @@ Each group reports `pass`, `soft_pass`, `fail`, `error` and `unsupported`, inclu
 
 For example, a row can have `status: pass` and `basis: shared` even if no scored fixture used that repo as its reference. Direct evidence describes offline parser replay. It says nothing about how often a running model emits that format.
 
-Treat an absent `evidence` field (including 1.0 data) as unknown. If any case in a cell lacks fixture model metadata, the builder omits the entire `models` breakdown for that cell. Attribution uses the build-time corpus. For historical runs, verify the selected fixture digest against the run before relying on it.
+Treat an absent `evidence` field (including 1.0 data) as unknown. If any case in a cell lacks fixture model metadata, the builder omits the entire `models` breakdown for that cell.
+
+### Historical attribution (1.2)
+
+Each cell's optional `fixtures_digest_matches` flag reports whether the builder verified the run's selected fixtures against its recorded `fixtures_digest`. The digest covers all cases in that engine run across families, including unsupported cases. Extra fixtures outside the selection have no effect.
+
+If a selected fixture is missing or changed, even under the same ID, every cell from that run has `fixtures_digest_matches: false` and omits `models`. Family counts remain available. The build-time `family_info` still resolves model names for lookup, which falls back to family scope. To recover per-model rows, rebuild with the original fixtures. An absent flag in an older matrix means the digest check is unknown.
 
 ## `badges/`
 

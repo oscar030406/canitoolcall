@@ -133,7 +133,11 @@ non-streaming parse and every realistic chunking strategy.</p>
       <td>{{ run.run.platform }}</td>
       <td>{{ run.run.python }}</td>
       <td>{{ run.canitoolcall_version }}</td>
-      <td><code title="{{ run.run.fixtures_digest }}">{{ run.run.fixtures_digest|short }}</code></td>
+      <td><code title="{{ run.run.fixtures_digest }}">{{ run.run.fixtures_digest|short }}</code>
+        {% if (run.engine.name, run.engine.version) not in verified_runs %}
+        <br><span class="warn-note">Unverified fixtures. Family results only.</span>
+        {% endif %}
+      </td>
       <td>{{ run.run.strategies|join(", ") }}{% if run.run.synthetic_strategies %}<br><span class="muted">not counted: {{ run.run.synthetic_strategies|join(", ") }}</span>{% endif %}</td>
       <td>{% set f = data_files.get((run.engine.name, run.engine.version)) %}{% if f %}<a href="{{ f }}">JSON</a>{% endif %}</td>
     </tr>

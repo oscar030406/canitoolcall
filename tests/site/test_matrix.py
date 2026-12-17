@@ -7,6 +7,7 @@ They are test inputs for the site builder, not published results.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 
 from canitoolcall.cli import EXIT_ERROR, EXIT_OK, main
 from canitoolcall.fixtures import fixtures_digest, load_fixtures
+from canitoolcall.lookup import lookup
 from canitoolcall.matrix import (
     Matrix,
     build_matrix,
@@ -326,7 +328,7 @@ def test_render_site(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     assert "&lt;arguments_raw, not valid JSON&gt;" in cell_html
     assert "Matches the expected parse." in cell_html  # nonstream and one agree with the fixture
     assert "&lt;tool_call&gt;" in cell_html  # raw output from the corpus, escaped
-    assert "the fixture corpus has changed since this run" in cell_html
+    assert "Raw outputs, expected parses and fixture records below come from the current corpus" in cell_html
     assert "hermes" in cell_html and "qwen3" in cell_html  # parser config
     assert "qwen3-hermes/soft" in cell_html
     assert "qwen3-hermes/other" not in cell_html  # strict passes are not listed
@@ -346,6 +348,61 @@ def test_digest_match_is_reported(tmp_path: Path, sample_fixtures_dir: Path) -> 
     assert "matches the run" in page
 
 
+def test_changed_fixture_with_same_id_only_invalidates_affected_run(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    old = replace(fixture, models=("org/Previous",))
+    cases = (_failing_case(),)
+    runs = [
+        _run(cases=cases, digest=fixtures_digest([old])),
+        _run("sglang", "0.5.20", cases=cases, digest=fixtures_digest([fixture])),
+    ]
+    out = tmp_path / "site"
+    index = render_site(_write(tmp_path, runs), out, fixtures_dir=sample_fixtures_dir)
+    assert index.read_text(encoding="utf-8").count("Unverified fixtures") == 1
+    data = json.loads((out / "matrix.json").read_text(encoding="utf-8"))
+    cells = {c["engine"]: c for c in data["cells"]}
+    assert cells["sglang"]["fixtures_digest_matches"] is True
+    assert fixture.reference_model in cells["sglang"]["models"]
+    historical = cells["vllm"]
+    assert historical["fixtures_digest_matches"] is False
+    assert "models" not in historical
+    assert historical["counts"] == cells["sglang"]["counts"]
+    assert "Family results only" in (out / historical["page"]).read_text(encoding="utf-8")
+    answer = lookup(data, fixture.reference_model)
+    assert {c["engine"]: c["scope"] for c in answer["cells"]} == {"sglang": "model", "vllm": "family"}
+
+
+def test_digest_covers_the_run_selection_across_families(tmp_path: Path) -> None:
+    fixtures = load_fixtures()
+    first = fixtures[0]
+    other = next(f for f in fixtures if f.family != first.family)
+    cases = (
+        CaseResult(first.id, first.family, Status.PASS, _passing_checks()),
+        CaseResult(other.id, other.family, Status.UNSUPPORTED, reason="no parser"),
+    )
+    runs = [
+        _run(cases=cases, digest=fixtures_digest([first, other])),
+        _run(version="0.29.0", cases=cases, digest=fixtures_digest([first])),
+    ]
+    out = tmp_path / "site"
+    render_site(_write(tmp_path, runs), out)
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    assert len(cells) == 4
+    for cell in cells:
+        verified = cell["engine_version"] == "0.30.0"
+        assert cell["fixtures_digest_matches"] is verified
+        assert ("models" in cell) is verified
+
+
+def test_historical_snapshot_retains_only_family_results(tmp_path: Path) -> None:
+    snapshot = Path(__file__).parents[2] / "results" / "2026-11-15"
+    out = tmp_path / "site"
+    render_site(snapshot, out)
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    assert cells and all(not c["fixtures_digest_matches"] and "models" not in c for c in cells)
+    assert sum(sum(c["counts"].values()) for c in cells) == sum(len(run.cases) for run in load_results(snapshot))
+
+
 def test_render_without_corpus_and_escapes(tmp_path: Path) -> None:
     evil = CaseResult(
         "qwen3-hermes/x",
@@ -362,6 +419,9 @@ def test_render_without_corpus_and_escapes(tmp_path: Path) -> None:
     assert "<script>" not in text
     assert "&lt;tool_call&gt; leaked" in text
     assert "fixture corpus &#39;nowhere&#39; not found" in text
+    assert "Family results only" in text
+    cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
+    assert cell["fixtures_digest_matches"] is False and "models" not in cell
     assert str(tmp_path) not in text  # no absolute local paths in published pages
     assert "does not include the observed parses" in text
     _parse(page)
@@ -462,7 +522,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.1"
+    assert data["schema_version"] == "1.2"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -796,7 +856,9 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         CaseResult("other/x", "other", Status.PASS, _passing_checks()),
     )
     fixture_models = {"fam/a": ("org/A", "org/A2"), "fam/b": ("org/B",), "fam/c": ("org/B",)}
-    data = matrix_json(build_matrix([_run(cases=cases)]), fixture_models=fixture_models)
+    matrix = build_matrix([_run(cases=cases)])
+    assert all("models" not in c for c in matrix_json(matrix, fixture_models=fixture_models)["cells"])
+    data = matrix_json(matrix, fixture_models=fixture_models, verified_runs=matrix.engines)
     schema = json.loads((Path(__file__).parents[2] / "spec" / "matrix.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
     fam = next(c for c in data["cells"] if c["family"] == "fam")
@@ -822,7 +884,11 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         "pass_rate": None,
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
-    # A pre-1.1 document remains valid when attribution is absent.
+    # Older documents remain valid without a digest flag or evidence.
+    data["schema_version"] = "1.1"
+    for cell in data["cells"]:
+        del cell["fixtures_digest_matches"]
+    jsonschema.validate(data, schema)
     data["schema_version"] = "1.0"
     for row in fam["models"].values():
         del row["evidence"]
@@ -845,7 +911,8 @@ def test_model_evidence_separates_scored_cases_from_errors_and_unsupported() -> 
         "fam/error": ("org/C", "org/D"),
         "fam/skip": ("org/B", "org/C", "org/D"),
     }
-    cell = matrix_json(build_matrix([_run(cases=cases)]), fixture_models=models)["cells"][0]
+    matrix = build_matrix([_run(cases=cases)])
+    cell = matrix_json(matrix, fixture_models=models, verified_runs=matrix.engines)["cells"][0]
     rows = cell["models"]
     mixed = rows["org/B"]["evidence"]
     assert mixed["basis"] == "mixed"
@@ -868,14 +935,15 @@ def test_model_evidence_requires_complete_fixture_metadata() -> None:
         [_run(cases=(CaseResult("fam/a", "fam", Status.PASS), CaseResult("fam/b", "fam", Status.FAIL)))]
     )
     for models in (None, {"fam/a": ("org/A",)}, {"fam/a": ("org/A",), "fam/b": ()}):
-        cell = matrix_json(matrix, fixture_models=models)["cells"][0]
+        cell = matrix_json(matrix, fixture_models=models, verified_runs=matrix.engines)["cells"][0]
         assert "models" not in cell
         assert cell["status"] == "fail" and cell["pass_rate"] == 0.5
 
 
 def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir: Path) -> None:
     out = tmp_path / "site"
-    run = _run(cases=(CaseResult(SAMPLE_ID, "qwen3-hermes", Status.PASS, _passing_checks()),))
+    digest = fixtures_digest(load_fixtures([sample_fixtures_dir]))
+    run = _run(cases=(CaseResult(SAMPLE_ID, "qwen3-hermes", Status.PASS, _passing_checks()),), digest=digest)
     render_site(_write(tmp_path, [run]), out, fixtures_dir=sample_fixtures_dir)
     cell = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"][0]
     row = cell["models"]["Qwen/Qwen3-0.6B"]
