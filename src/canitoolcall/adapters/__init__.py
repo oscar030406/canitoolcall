@@ -24,6 +24,7 @@ from canitoolcall.adapters.base import Adapter, AdapterUnavailable, ReplayInput,
 
 ENGINES: dict[str, str] = {
     "vllm": "canitoolcall.adapters.vllm:VllmAdapter",
+    "vllm_rust": "canitoolcall.adapters.vllm_rust:VllmRustAdapter",
     "sglang": "canitoolcall.adapters.sglang:SglangAdapter",
     "llamacpp": "canitoolcall.adapters.llamacpp:LlamaCppAdapter",
     "ollama": "canitoolcall.adapters.ollama:OllamaAdapter",

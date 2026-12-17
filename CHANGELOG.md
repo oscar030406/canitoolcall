@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- New engine `vllm_rust`: the Rust frontend of vLLM 0.35.0 (`vllm-rs`), which has its own tool-call and reasoning parsers. The adapter starts the released binary and replays the output ids through its remote generation endpoint. Linux only.
+
 ## [0.4.0] - 2026-12-21
 
 Model-level evidence in lookup, the site and badges (direct or shared, with reason codes for unsupported cases and

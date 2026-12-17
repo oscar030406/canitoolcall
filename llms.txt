@@ -1,6 +1,6 @@
 # CanIToolCall
 
-> A neutral conformance suite and public matrix for the tool-call and reasoning parsers of inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers, mlx-lm). It replays fixtures through each engine’s own parser offline, using non-streaming and deterministic token splits.
+> A neutral conformance suite and public matrix for the tool-call and reasoning parsers of inference engines (vLLM, vLLM Rust, SGLang, llama.cpp, Ollama, HF transformers, mlx-lm). It replays fixtures through each engine’s own parser offline, using non-streaming and deterministic token splits.
 
 Use it to answer "will this model's tool calls parse correctly on this engine?", to test a live OpenAI-compatible server, or to verify a parser fix.
 

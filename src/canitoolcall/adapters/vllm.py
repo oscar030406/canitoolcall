@@ -10,7 +10,7 @@ Every step mirrors what vLLM 0.35.0's OpenAI server does for
 (``vllm/entrypoints/openai/chat_completion/serving.py`` and
 ``vllm/renderers/online_renderer.py``). That is the Python frontend, the
 default. The Rust frontend (``VLLM_USE_RUST_FRONTEND=1``, the ``vllm-rs``
-binary in the wheel) has its own parsers and is not exercised here.
+binary in the wheel) has its own parsers; the ``vllm_rust`` adapter runs it.
 
 1. **Tokenizer:** ``vllm.tokenizers.get_tokenizer(repo, revision=...,
    trust_remote_code=True, tokenizer_mode=...)``. The mode is ``mistral`` for
