@@ -7,6 +7,7 @@ core install; only :func:`build_server` and :func:`serve` import ``mcp``.
 Tools: ``lookup``, ``list_families``, ``list_engines`` (all read ``matrix.json``,
 chosen once at startup with ``--matrix``, never by the caller) and ``probe``
 (sends requests only to endpoints the OPERATOR allowed at startup; see :class:`ProbePolicy`).
+With ``--lookup-only`` the server never registers ``probe``.
 """
 
 from __future__ import annotations
@@ -410,7 +411,7 @@ def tool_probe(
     return result
 
 
-def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -> Any:
+def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *, lookup_only: bool = False) -> Any:
     """Build the ``MCPServer``; raises ``ImportError`` (with a hint) if the extra is missing."""
     try:
         from mcp.server.mcpserver import MCPServer
@@ -422,16 +423,13 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
     from canitoolcall import __version__
 
     source = matrix or DEFAULT_MATRIX
-    probe_policy = policy or ProbePolicy()
-    server = MCPServer(
-        "canitoolcall",
-        version=__version__,
-        instructions=(
-            "CanIToolCall: does a model family's tool-call/reasoning output parse on an inference engine "
-            "(vLLM, SGLang, llama.cpp, Ollama, transformers)? Use lookup for the published matrix and probe "
-            "to test a live OpenAI-compatible server."
-        ),
+    instructions = (
+        "CanIToolCall: does a model family's tool-call/reasoning output parse on an inference engine? "
+        "Use lookup for the configured matrix, list_families for model names and list_engines for versions."
     )
+    if not lookup_only:
+        instructions += " Use probe to test a live OpenAI-compatible server."
+    server = MCPServer("canitoolcall", version=__version__, instructions=instructions)
 
     async def run(fn: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> dict[str, Any]:
         # Our own ValueErrors carry user-safe messages; anything else stays server-side (the SDK hides it).
@@ -440,7 +438,6 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
         except ValueError as e:
             raise ToolError(str(e)) from None
 
-    probe_slots = asyncio.Semaphore(MAX_PARALLEL_PROBES)
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 
     @server.tool(annotations=read_only)
@@ -459,6 +456,12 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
     async def list_engines() -> dict[str, Any]:
         """List the engines in the matrix with the versions that were tested."""
         return await run(tool_list_engines, source)
+
+    if lookup_only:
+        return server
+
+    probe_policy = policy or ProbePolicy()
+    probe_slots = asyncio.Semaphore(MAX_PARALLEL_PROBES)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
     async def probe(
@@ -494,6 +497,6 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None) -
     return server
 
 
-def serve(matrix: str | None = None, policy: ProbePolicy | None = None) -> None:
+def serve(matrix: str | None = None, policy: ProbePolicy | None = None, *, lookup_only: bool = False) -> None:
     """Run the server on stdio until the client disconnects."""
-    build_server(matrix, policy).run("stdio")
+    build_server(matrix, policy, lookup_only=lookup_only).run("stdio")

@@ -312,7 +312,9 @@ If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with
 
 The lookup tools read the published `matrix.json`, or the file or URL you start the server with (`... canitoolcall mcp --matrix PATH_OR_URL`); a tool caller cannot change it.
 
-`probe` sends the scripted requests (9 scenarios, each non-streaming and streaming) to the `base_url` the caller gives it, so **the operator decides where it may go, when the server starts**, and the tool description says it sends requests. Flags:
+**Lookup only.** If `canitoolcall mcp --help` lists `--lookup-only`, append it to the server command or the JSON `args` array above. This exposes only `lookup`, `list_families` and `list_engines`. The server omits `probe` entirely, even for localhost. Leave out both probe permission flags. The default matrix still uses the network. To read a local copy, run `canitoolcall mcp --lookup-only --matrix ./matrix.json`.
+
+By default, `probe` sends the scripted requests (9 scenarios, each non-streaming and streaming) to the `base_url` the caller gives it, so **the operator decides where it may go, when the server starts**, and the tool description says it sends requests. Flags:
 
 - Default: only loopback (`127.0.0.0/8`, `::1`, `localhost`) is reachable and no API key is ever sent.
 - `--allow-base-url URL` (repeatable): a base URL the tool may also target, as a prefix: the same scheme, host and port, and that path or any path below it (whole segments, so `/v1` covers `/v1/x` but not `/v10`).

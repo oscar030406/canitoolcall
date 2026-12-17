@@ -157,6 +157,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="matrix.json the lookup tools read (default: the published one); callers cannot change it",
     )
     mc.add_argument(
+        "--lookup-only",
+        action="store_true",
+        help="register only lookup, list_families and list_engines, disabling probe even on loopback",
+    )
+    mc.add_argument(
         "--allow-base-url",
         action="append",
         default=[],
@@ -369,12 +374,18 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     from canitoolcall.mcp_server import ProbePolicy, serve
 
+    if args.lookup_only and (args.allow_base_url or args.allow_api_key_env):
+        print(
+            "canitoolcall mcp: --lookup-only cannot be combined with --allow-base-url or --allow-api-key-env",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
     try:
         policy = ProbePolicy.parse(args.allow_base_url, args.allow_api_key_env)
     except ValueError as e:
         print(f"canitoolcall mcp: {e}", file=sys.stderr)
         return EXIT_ERROR
-    serve(args.matrix, policy)
+    serve(args.matrix, policy, lookup_only=args.lookup_only)
     return EXIT_OK
 
 
