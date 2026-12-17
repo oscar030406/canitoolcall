@@ -303,6 +303,23 @@ def test_parallel_call_dropped_in_stream(mock_openai: Any) -> None:
         ("parallel-calls", ("Paris and Tokyo", "Paris"), "argument value mismatch for get_weather.city"),
         ("parallel-calls", (" Tokyo ", "PARIS"), None),
         ("single-call", ("Paris, France",), None),
+        ("single-call", ("Paris (France)",), None),
+        ("single-call", ("Paris, FR",), None),
+        ("single-call", ("Paris, Île-de-France, France",), None),
+        ("forced-tool-choice", ("Lisboa, PT",), None),
+        ("parallel-calls", ("東京 (JP)", "París, fr"), None),
+        ("single-call", ("Paris, JP",), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris, Tokyo, France",), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris, unknown",), "argument value mismatch for get_weather.city"),
+        ("forced-tool-choice", (" Lisbon ( PORTUGAL ) ",), None),
+        ("parallel-calls", ("Tokyo (Japan)", " paris (frANCE) "), None),
+        ("parallel-calls", ("東京", "París"), None),
+        ("forced-tool-choice", ("Lisboa",), None),
+        ("parallel-calls", ("Paris (France)", "París"), "argument value mismatch for get_weather.city"),
+        ("parallel-calls", ("Paris (Tokyo)", "Tokyo"), "argument value mismatch for get_weather.city"),
+        ("parallel-calls", ("Paris, Tokyo", "Tokyo"), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris (Japan)",), "argument value mismatch for get_weather.city"),
+        ("single-call", ("Paris (France",), "argument value mismatch for get_weather.city"),
         ("forced-tool-choice", ("Lisbon, Portugal",), None),
         ("parallel-calls", ("Tokyo, Japan", " PARIS ,france "), None),
         ("parallel-calls", ("Paris, France", "Paris"), "argument value mismatch for get_weather.city"),
@@ -327,6 +344,30 @@ def test_weather_expectations_across_apis(
             assert row.status == "fail" and problem in (row.detail or "")
 
 
+def test_value_mismatch_quotes_short_values_without_terminal_controls() -> None:
+    sc = next(s for s in BUILTIN_SCENARIOS if s.id == "single-call")
+    for value in ("Berlin\n\x1b[31m", "x" * 121, "東京" * 11):
+        result = ParseResult(tool_calls=(_call("get_weather", json.dumps({"city": value})),))
+        status, detail = evaluate(sc, result)
+        assert status == "fail" and detail and "argument value mismatch" in detail
+        assert value not in detail
+        if value.startswith("Berlin"):
+            assert r'got ["Berlin\n\u001b[31m"]' in detail
+        else:
+            assert "got" not in detail and "matched 0 of 1" in detail
+
+
+def test_keyed_mismatch_never_quotes_received_values(mock_openai: Any) -> None:
+    sc = next(s for s in BUILTIN_SCENARIOS if s.id == "single-call")
+    mock_openai.override(sc.id, tool_calls=(("get_weather", json.dumps({"city": SECRET})),))
+    report = probe(mock_openai.base_url, "m", api_key=SECRET, scenarios=[sc], apis=("chat", "responses"))
+    for row in report.outcomes:
+        if row.check != EQUIVALENCE_CHECK:
+            assert row.status == "fail" and row.detail and "argument value mismatch" in row.detail
+            assert "got" not in row.detail and "matched 0 of 1" in row.detail
+    assert SECRET not in report.render_text()
+
+
 @pytest.mark.parametrize("stream_error", [False, True])
 def test_value_mismatch_is_distinct_from_transport_error(mock_openai: Any, stream_error: bool) -> None:
     sid = "parallel-calls"
@@ -336,6 +377,7 @@ def test_value_mismatch_is_distinct_from_transport_error(mock_openai: Any, strea
     report = probe(mock_openai.base_url, "m", scenarios=[s for s in BUILTIN_SCENARIOS if s.id == sid])
     ns, st, comparison = report.outcomes
     assert ns.status == "fail" and "argument value mismatch" in (ns.detail or "")
+    assert 'got ["Paris", "Paris"]' in (ns.detail or "")
     if stream_error:
         assert st.status == "error" and "503" in (st.detail or "")
         assert comparison.status == "skip"

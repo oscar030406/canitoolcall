@@ -136,7 +136,7 @@ problems:
 canitoolcall probe --base-url http://localhost:8000/v1 --model M --api both
 ```
 
-**How it judges.** Each built-in scenario checks the exact number of calls, tool names and argument schemas. Weather calls must include the requested cities, ignoring case and surrounding whitespace. A city can include its country after a comma, as in `Paris, France`, `Tokyo, Japan` or `Lisbon, Portugal`. The `parallel-calls` scenario accepts Paris and Tokyo in either order. Two calls for Paris count as a scenario `fail`. A request error such as HTTP 503 counts as `error` and skips the comparison.
+**How it judges.** Each built-in scenario checks the exact number of calls, tool names and argument schemas. Weather calls must include the requested cities, ignoring case and surrounding whitespace. The probe also accepts `París`, `東京` and `Lisboa`. The matching English country name or code (`FR`, `JP`, `PT`) can follow a comma or appear in parentheses, as in `Paris, FR`, `Tokyo (Japan)` or `Lisbon (Portugal)`. Paris also accepts `Île-de-France` before the country. The `parallel-calls` scenario accepts Paris and Tokyo in either order. Two calls for Paris count as a scenario `fail`. For mismatches, the probe quotes short values. With an API key or long values, it shows how many matched. A request error such as HTTP 503 counts as `error` and skips the comparison.
 
 **Structural match** compares tool names and top-level argument keys in call order, plus the presence of content and reasoning. Two responses with different values can pass this column even when a scenario fails. JSON keeps the `stream_equals_nonstream` check ID and labels these rows with `"comparison": "structural"`.
 

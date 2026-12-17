@@ -45,6 +45,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -386,15 +387,24 @@ def _user(text: str) -> dict[str, Any]:
     return {"role": "user", "content": text}
 
 
-_WEATHER_COUNTRIES = {"paris": "france", "tokyo": "japan", "lisbon": "portugal"}
+_WEATHER_ALIASES = {"parís": "paris", "東京": "tokyo", "lisboa": "lisbon"}
+_WEATHER_QUALIFIERS: dict[str, set[tuple[str, ...]]] = {
+    "paris": {("france",), ("fr",), ("île-de-france", "france"), ("île-de-france", "fr")},
+    "tokyo": {("japan",), ("jp",)},
+    "lisbon": {("portugal",), ("pt",)},
+}
 
 
 def _argument_value(tool: str, key: str, value: str) -> str:
     value = value.strip().casefold()
-    if (tool, key) == ("get_weather", "city"):
-        city, sep, country = value.partition(",")
-        if sep and _WEATHER_COUNTRIES.get(city.strip()) == country.strip():
-            return city.strip()
+    if (tool, key) != ("get_weather", "city"):
+        return value
+    # Only strip known qualifiers. A second city or a different country must still fail.
+    location = value[:-1].replace("(", ",", 1) if "(" in value and value.endswith(")") else value
+    city, *qualifiers = (part.strip() for part in location.split(",", 2))
+    city = _WEATHER_ALIASES.get(city, city)
+    if not qualifiers or tuple(qualifiers) in _WEATHER_QUALIFIERS.get(city, set()):
+        return city
     return value
 
 
@@ -1312,6 +1322,7 @@ def evaluate_with_warnings(
     *,
     markers: Sequence[str] = LEAK_MARKERS,
     reasoning_delimiters: Sequence[str] = REASONING_DELIMITERS,
+    show_argument_values: bool = True,
 ) -> tuple[ProbeStatus, str | None, tuple[str, ...]]:
     """Judge one observed result against ``scenario.expect``; returns
     ``(status, detail, warnings)``.
@@ -1394,9 +1405,19 @@ def evaluate_with_warnings(
         for tool, fields in exp.argument_values.items():
             for key, expected in fields.items():
                 raw = [args.get(key) for name, args in decoded if name == tool]
-                actual = sorted(_argument_value(tool, key, v) for v in raw if isinstance(v, str))
-                if len(actual) != len(raw) or actual != sorted(_argument_value(tool, key, v) for v in expected):
-                    problems.append(f"argument value mismatch for {tool}.{key}: expected {list(expected)} in any order")
+                actual = Counter(_argument_value(tool, key, v) for v in raw if isinstance(v, str))
+                wanted = Counter(_argument_value(tool, key, v) for v in expected)
+                if actual.total() != len(raw) or actual != wanted:
+                    summary = f"matched {(actual & wanted).total()} of {len(expected)}"
+                    # Keep terminal output on one line. Never print part of a long value
+                    # or echo a value from an authenticated request in this diagnostic.
+                    if show_argument_values and all(isinstance(v, str) and len(v) <= 120 for v in raw):
+                        received = json.dumps(raw, ensure_ascii=True)
+                        if len(received) <= 120:
+                            summary = f"got {received}"
+                    problems.append(
+                        f"argument value mismatch for {tool}.{key}: expected {list(expected)} in any order, {summary}"
+                    )
     if exp.argument_contains:
         values = [s for _, a in decoded for s in _strings(a)]
         lost = [s for s in exp.argument_contains if not any(s in v for v in values)]
@@ -1493,7 +1514,7 @@ def _run_one(
         )
     except ProbeRequestError as e:
         return ProbeOutcome(scenario.id, stream, "error", _redact(str(e), api_key), 0.0, api=api)
-    status, detail, judged = evaluate_with_warnings(scenario, resp.result)
+    status, detail, judged = evaluate_with_warnings(scenario, resp.result, show_argument_values=not api_key)
     if resp.problems:
         protocol = "; ".join(resp.problems)
         detail = f"{protocol}; {detail}" if status == "fail" else protocol
