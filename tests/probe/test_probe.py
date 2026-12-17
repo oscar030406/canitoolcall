@@ -300,6 +300,41 @@ def test_empty_string_arguments_fail(mock_openai: Any) -> None:
         assert o.status == "fail" and "not valid JSON" in (o.detail or "")
 
 
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [
+        ('{"a": 1, "a": 2}', "not valid JSON"),
+        ('{"nested": [{"a": 1, "a": 1}]}', "not valid JSON"),
+        ('{"a": NaN}', "not valid JSON"),
+        ('{"a": Infinity}', "not valid JSON"),
+        ('{"a": -Infinity}', "not valid JSON"),
+        ('{"a": 1e400}', "not valid JSON"),
+        ('{"a":', "not valid JSON"),
+        ("[]", "not a JSON object"),
+        ("null", "not a JSON object"),
+        ("{}", None),
+    ],
+)
+def test_strict_tool_arguments_across_apis(mock_openai: Any, raw: str, problem: str | None) -> None:
+    # The empty-args tool has no required properties. Only argument decoding is under test.
+    mock_openai.override("empty-args", tool_calls=(("get_server_time", raw),), fragment=1)
+    sc = next(s for s in BUILTIN_SCENARIOS if s.id == "empty-args")
+    report = probe(mock_openai.base_url, "m", scenarios=[sc], apis=("chat", "responses"))
+    rows = [o for o in report.outcomes if o.check != EQUIVALENCE_CHECK]
+    assert {(o.api, o.stream) for o in rows} == {(api, st) for api in ("chat", "responses") for st in (False, True)}
+    for row in rows:
+        if problem is None:
+            assert row.status == "pass"
+        else:
+            assert row.status == "fail" and problem in (row.detail or "")
+
+
+def test_duplicate_key_does_not_match_valid_argument_shape() -> None:
+    valid = ParseResult(tool_calls=(ParsedToolCall("get_weather", '{"city":"Paris"}'),))
+    duplicate = ParseResult(tool_calls=(ParsedToolCall("get_weather", '{"city":"Milan","city":"Paris"}'),))
+    assert compare_modes(valid, duplicate)[0] == "fail"
+
+
 def test_arguments_as_object_is_a_protocol_failure(mock_openai: Any) -> None:
     mock_openai.override("single-call", stream=False, tool_calls=(("get_weather", {"city": "Paris"}),))
     report = probe(mock_openai.base_url, "m", scenarios=BUILTIN_SCENARIOS[:1], stream_modes=(False,))
