@@ -282,12 +282,30 @@ def _closed_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _run_action(tmp_path: Path, base_url: str, *, api_key_env: str = "", stale: bool = True) -> dict[str, Any]:
+def _run_action(
+    tmp_path: Path,
+    base_url: str,
+    *,
+    api_key_env: str = "",
+    stale: bool = True,
+    key: str = "",
+    legacy: bool = False,
+    uvx_script: str = "",
+    args: str = "",
+) -> dict[str, Any]:
     """Run the probe and summary steps in ``tmp_path``; return their outputs and the summary."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     # uvx --from SPEC canitoolcall ARGS...  ->  python -m canitoolcall ARGS...
     (bin_dir / "uvx").write_text(f'#!/bin/sh\nshift 3\nexec "{sys.executable}" -m canitoolcall "$@"\n')
+    if legacy:
+        # Simulate a previous release that quotes a credential in both output streams.
+        (bin_dir / "uvx").write_text(
+            '#!/bin/sh\necho "server rejected Bearer $TEST_KEY" >&2\n'
+            'printf \'{"model":"m","outcomes":[{"status":"fail","detail":"%s"}]}\' "$TEST_KEY"\nexit 1\n'
+        )
+    if uvx_script:
+        (bin_dir / "uvx").write_text("#!/bin/sh\n" + uvx_script)
     # uv run --no-project --python SPEC SCRIPT ARGS...  ->  python SCRIPT ARGS...
     (bin_dir / "uv").write_text(f'#!/bin/sh\nshift 4\nexec "{sys.executable}" "$@"\n')
     for f in bin_dir.iterdir():
@@ -306,11 +324,14 @@ def _run_action(tmp_path: Path, base_url: str, *, api_key_env: str = "", stale: 
         "CTC_BASE_URL": base_url,
         "CTC_MODEL": "mock-model",
         "CTC_KEY_ENV": api_key_env,
-        "CTC_ARGS": "",
+        "CTC_ARGS": args,
+        "ALTERNATE_KEY": "another-dummy-value",
         "CTC_VERSION": __version__,
         "CTC_PACKAGE": "",
         "CTC_REPORT": report.name,
     }
+    if key:
+        env[api_key_env or "CANITOOLCALL_API_KEY"] = key
     blocks = _run_blocks()
 
     def step(body: str, extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -361,3 +382,104 @@ def test_action_steps_do_not_show_a_stale_report_for_a_bad_key_name(tmp_path: Pa
     assert pasted not in r["log"] and pasted not in r["summary"]
     assert not r["report"].exists()
     assert r["summary"].startswith("### CanIToolCall probe: no report\n")
+
+
+@needs_bash
+@pytest.mark.parametrize("legacy", [True, False])
+def test_keyed_action_filters_before_logging_and_upload(mock_openai: Any, tmp_path: Path, legacy: bool) -> None:
+    key = "dummy-key+/=1234"
+    mock_openai.override("single-call", tool_calls=((key, "{}"),))
+    result = _run_action(
+        tmp_path, mock_openai.base_url, api_key_env="TEST_KEY" if legacy else "", key=key, legacy=legacy
+    )
+    assert result["outputs"]["exit-code"] == "1"
+    report = result["report"].read_text(encoding="utf-8")
+    assert "***" in report
+    assert key not in report + result["log"] + result["summary"]
+    assert "Problems" in result["summary"]
+    if legacy:
+        assert "server rejected ***" in result["log"]
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    "args", ["--api-key-env ALTERNATE_KEY", "--api-key-env=ALTERNATE_KEY", "--api-k ALTERNATE_KEY"]
+)
+def test_action_rejects_conflicting_key_selection_before_sending(mock_openai: Any, tmp_path: Path, args: str) -> None:
+    result = _run_action(tmp_path, mock_openai.base_url, key="default-dummy-value", args=args)
+    assert result["outputs"]["exit-code"] == "2"
+    assert not mock_openai.requests and not result["report"].exists()
+    assert "api-key-env input" in result["log"]
+    assert "dummy-value" not in result["log"] + result["summary"]
+
+
+@needs_bash
+def test_keyed_unreachable_endpoint_keeps_reason(tmp_path: Path) -> None:
+    key = "not-a-real-secret"
+    result = _run_action(tmp_path, f"http://127.0.0.1:{_closed_port()}/v1", key=key)
+    assert result["outputs"]["exit-code"] == "2"
+    assert "cannot reach" in result["log"]
+    assert "no report" in result["summary"] and not result["report"].exists()
+    assert key not in result["log"] + result["summary"]
+
+
+@needs_bash
+def test_keyed_usage_error_filters_encoded_key(tmp_path: Path) -> None:
+    from urllib.parse import quote
+
+    key = "dummy+secret/key=123"
+    encoded = quote(key, safe="")
+    result = _run_action(
+        tmp_path, "http://127.0.0.1:1/v1", api_key_env="TEST_KEY", key=key, args=f"--timeout {encoded}"
+    )
+    assert result["outputs"]["exit-code"] == "2"
+    assert "--timeout" in result["log"] and "***" in result["log"]
+    assert not result["report"].exists()
+    for value in (key, encoded):
+        assert value not in result["log"] + result["summary"]
+
+
+@needs_bash
+@pytest.mark.parametrize("key", ["", "test-secret-do-not-log"])
+def test_installation_failure_without_report_is_not_a_scenario_failure(tmp_path: Path, key: str) -> None:
+    result = _run_action(
+        tmp_path,
+        "http://127.0.0.1:1/v1",
+        api_key_env="TEST_KEY",
+        key=key,
+        uvx_script='echo "uvx could not install package $TEST_KEY" >&2\nexit 1\n',
+    )
+    assert result["outputs"]["exit-code"] == "2"
+    assert "uvx could not install package" in result["log"]
+    assert "setup" in result["summary"] and not result["report"].exists()
+    if key:
+        assert key not in result["log"] + result["summary"]
+        assert "***" in result["log"]
+
+
+@needs_bash
+def test_legacy_responses_snippet_inside_diagnostic_is_omitted(tmp_path: Path) -> None:
+    key = "dummy-secret-at-cut-123"
+    fragment = key[:15]
+    detail = (
+        f"tool call 0: response.function_call_arguments.done has '{'x' * 65 + fragment}', the deltas add up to '{{}}'"
+    )
+    prose = "expected no content, got 'example' is a diagnostic"
+    blob = json.dumps(
+        {
+            "model": "m",
+            "outcomes": [{"status": "fail", "detail": detail}, {"status": "pass", "observed": {"content": prose}}],
+        }
+    )
+    result = _run_action(
+        tmp_path,
+        "http://127.0.0.1:1/v1",
+        key=key,
+        uvx_script=f"echo \"{detail}\" >&2\ncat <<'END'\n{blob}\nEND\nexit 1\n",
+    )
+    assert result["outputs"]["exit-code"] == "1"
+    report = result["report"].read_text(encoding="utf-8")
+    assert json.loads(report)["outcomes"][1]["observed"]["content"] == prose
+    for text in [result["log"], result["summary"], report]:
+        assert fragment not in text
+        assert "snippet omitted" in text

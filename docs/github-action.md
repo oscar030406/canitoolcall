@@ -6,7 +6,7 @@ The repository root has a composite action ([`action.yml`](../action.yml)) that 
 2. runs `canitoolcall probe` and writes the JSON report;
 3. writes a Markdown table of the results to the job summary (`$GITHUB_STEP_SUMMARY`);
 4. uploads the JSON report as a workflow artifact;
-5. fails the step with the probe's exit code: `0` when every scenario passes, `1` when one fails or errors, `2` on a usage error or an unreachable endpoint. Warnings (`pass*`) do not fail it.
+5. reports `0` when every scenario passes, `1` when one fails or errors, `2` if setup fails, the arguments are invalid or the server is unreachable. A failed install with no report counts as setup failure even if `uvx` exits 1. Warnings (`pass*`) do not fail it.
 
 It covers the live probe only. Replaying the offline fixture suite through an engine's parsers needs the engine's isolated environment (`scripts/engines/<engine>.sh`) and is not part of the action; for that, see the pytest plugin in the [README](../README.md#for-engine-maintainers-vendor-the-fixtures).
 
@@ -43,7 +43,11 @@ The action never takes a key as an input. Put the key in a secret, expose it to 
           api-key-env: PROVIDER_KEY
 ```
 
-The probe sends the key only in the `Authorization` header, only to `base-url`, does not follow redirects and never prints it. It refuses to send a key over plain `http://` to a host other than localhost unless you add `--allow-insecure` to `args`. The action passes inputs to its shell steps through environment variables, never by pasting them into the script, and it wraps the probe's output in `::stop-commands::` so text quoted from the server cannot act as a workflow command. An `api-key-env` that is not a valid variable name (for example, a key pasted by mistake) fails with exit code 2 without being printed.
+Select the key with the `api-key-env` input. The Action rejects `--api-key-env` in `args` to keep the probe and the filter on the same credential. When the selected key is set, the Action filters both CLI diagnostics and JSON before writing the step log and report. Check the step log for connection, installation and usage errors that prevent a report. The filter covers the configured key, trimmed echoes, common header forms, URL encoding and base64, including basic-auth credentials.
+
+Older CLIs can truncate a key before the Action receives it. For example, 0.3.0 with `--api responses` can embed part of a key in a tool argument mismatch. The Action omits these known snippets, but cannot reliably recognise arbitrary fragments or transformations. Use a long, unique key. Very short placeholders can mask ordinary text, although the built-in tool names are preserved. Reports can still contain model output, reasoning, tool arguments and other sensitive data. Use only trusted servers and set `artifact-name: ""` to skip uploading the report.
+
+The probe sends the key only in the `Authorization` header, only to `base-url`, and does not follow redirects. It refuses to send a key over plain `http://` to a host other than localhost unless you add `--allow-insecure` to `args`. The action passes inputs to its shell steps through environment variables, never by pasting them into the script, and it wraps the probe's output in `::stop-commands::` so text quoted from the server cannot act as a workflow command. An `api-key-env` that is not a valid variable name (for example, a key pasted by mistake) fails with exit code 2 without being printed.
 
 ## Example: probe Ollama in the job
 

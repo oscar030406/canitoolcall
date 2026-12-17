@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 - Native Windows: the per-engine interpreter is now looked up at `.venvs/<engine>\Scripts\python.exe` (it was hard-coded as `bin/python`, so it was never found). One helper, `canitoolcall.adapters.venv_python`, is used by `engine_python`, `engine_setup` and `scripts/verify_upstream_pr.py`. Behaviour on Linux and macOS is unchanged. Covered by unit tests that fake `os.name`; not yet run on Windows (see `WISHLIST.md`). The engine setup scripts still need a POSIX shell.
 - `scripts/fixtures/{gemma4,deepseek,qwen3-hermes}/build.py --check` no longer reports `derived-truncated.jsonl` (written by `derived_truncation.py`) as out of date, and their write path no longer deletes it: one shared `emit_family()` only checks and removes the files a generator owns. After regenerating a family, re-run `scripts/fixtures/derived_truncation.py`: the kept file is not checked against its sources.
 - `scripts/engines/prefetch_hf.py` now also caches `generation_config.json` for the `zai-org/GLM-4.5-Air` and `moonshotai/Kimi-K2-Instruct` pins the SGLang and vLLM render tests use (they skipped offline), by adding the reviewed remote-code pins and an `ADAPTER_TEST_PINS` list. Not re-run against the SGLang test itself.
+- The probe and GitHub Action filter echoed credentials in reports and diagnostics. Use the Action's `api-key-env` input to select a key. Supplying `--api-key-env` in `args` is now rejected. Installation failures without a report return exit code 2.
 
 ## [0.3.0] - 2026-11-19
 

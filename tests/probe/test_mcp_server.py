@@ -568,6 +568,8 @@ def test_key_echoed_in_response_content_is_redacted_everywhere(
         base64.b64encode(f"Bearer {key}".encode()).decode(),
         quote(key, safe=""),
         quote(f"Bearer {key}", safe=""),
+        quote(key, safe="").replace("%2B", "%2b").replace("%2F", "%2f").replace("%3D", "%3d"),
+        base64.b64encode(f"user:{key}".encode()).decode(),
     ]
 
     def respond(h: Any, headers: dict[str, str]) -> None:
@@ -961,9 +963,9 @@ def test_key_cut_by_the_error_payload_snippet_is_redacted(
 
 
 def test_drop_key_tail_leaves_ordinary_text_alone() -> None:
-    from canitoolcall.mcp_server import _drop_key_tail, _key_forms
+    from canitoolcall.probe_redaction import _drop_key_tail, key_forms
 
-    forms = _key_forms("sk-SnippetKey0123456789")
+    forms = key_forms("sk-SnippetKey0123456789")
     assert _drop_key_tail("send it as Bearer", forms) == "send it as Bearer"
     assert _drop_key_tail("ends with sk-S", forms) == "ends with ***"
     assert _drop_key_tail("auth: Bearer sk-Sni", forms) == "auth: ***"

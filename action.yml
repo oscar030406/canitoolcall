@@ -50,7 +50,7 @@ inputs:
 
 outputs:
   exit-code:
-    description: "The probe's exit code: 0 all passed, 1 a scenario failed or errored, 2 usage error or unreachable endpoint."
+    description: "0 all passed, 1 a scenario failed or errored, 2 setup, usage or connectivity failure."
     value: ${{ steps.probe.outputs.exit-code }}
   report:
     description: Path of the JSON report.
@@ -78,7 +78,7 @@ runs:
         # A report from an earlier step or run must not stand in for this one if the probe writes none.
         rm -f "$CTC_REPORT"
         echo "report=$CTC_REPORT" >> "$GITHUB_OUTPUT"
-        cmd=(probe --base-url "$CTC_BASE_URL" --model "$CTC_MODEL" --json "$CTC_REPORT")
+        cmd=(probe --base-url "$CTC_BASE_URL" --model "$CTC_MODEL")
         if [[ -n "$CTC_KEY_ENV" ]]; then
           if [[ ! "$CTC_KEY_ENV" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
             # Do not print the value: someone may have pasted the key itself here.
@@ -89,15 +89,35 @@ runs:
           if [[ -z "${!CTC_KEY_ENV:-}" ]]; then
             echo "::warning title=canitoolcall probe::\$$CTC_KEY_ENV is empty or unset, so no API key is sent"
           fi
-          cmd+=(--api-key-env "$CTC_KEY_ENV")
         fi
         read -r -d '' -a extra <<< "$CTC_ARGS" || true
+        # Reject key overrides (including argparse abbreviations) before sending any request.
+        for arg in ${extra[@]+"${extra[@]}"}; do
+          case "${arg%%=*}" in
+            --api-|--api-k|--api-ke|--api-key|--api-key-|--api-key-e|--api-key-en|--api-key-env)
+              echo "::error title=canitoolcall probe::Use the api-key-env input to select a key, not args"
+              echo "exit-code=2" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
+        done
+        # Set both options last so the filter and the CLI always use the same key and destination.
+        key_env="${CTC_KEY_ENV:-CANITOOLCALL_API_KEY}"
+        cmd+=(${extra[@]+"${extra[@]}"} --api-key-env "$key_env")
         spec="${CTC_PACKAGE:-canitoolcall==$CTC_VERSION}"
         # The server's replies are quoted in the probe's output; keep them from acting as workflow commands.
         token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         echo "::stop-commands::$token"
         rc=0
-        uvx --from "$spec" canitoolcall "${cmd[@]}" ${extra[@]+"${extra[@]}"} || rc=$?
+        if [[ -n "${!key_env:-}" ]]; then
+          # Capture both streams before any legacy CLI output reaches the runner.
+          env -u UV_LOCKED -u UV_FROZEN uv run --no-project --python ">=3.10" \
+            "$GITHUB_ACTION_PATH/src/canitoolcall/probe_redaction.py" "$CTC_REPORT" \
+            uvx --from "$spec" canitoolcall "${cmd[@]}" --json - || rc=$?
+        else
+          uvx --from "$spec" canitoolcall "${cmd[@]}" --json "$CTC_REPORT" || rc=$?
+        fi
+        # uvx can exit 1 during installation, before any scenario ran.
+        if [[ ! -s "$CTC_REPORT" ]]; then rc=2; fi
         echo "::$token::"
         echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
 
@@ -124,6 +144,6 @@ runs:
         CTC_RC: ${{ steps.probe.outputs.exit-code }}
       run: |
         if [[ "$CTC_RC" != 0 ]]; then
-          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: usage error or unreachable endpoint)"
+          echo "::error title=canitoolcall probe::canitoolcall probe exited with code $CTC_RC (1: a scenario failed or errored; 2: setup, usage or connectivity failure)"
           exit "$CTC_RC"
         fi

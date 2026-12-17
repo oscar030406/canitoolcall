@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(
             "### CanIToolCall probe: no report\n\n"
             f"`canitoolcall probe` exited with code {escape(args.exit_code or '?')} and wrote no readable report "
-            "(an unreachable endpoint or a usage error). See the step log.\n"
+            "(setup, usage or connectivity failure). See the step log.\n"
         )
         return 0
     sys.stdout.write(render(report, args.exit_code))

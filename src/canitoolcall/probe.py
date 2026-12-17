@@ -32,7 +32,6 @@ reports, or echoed in error details.
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import contextvars
 import http.client
@@ -54,6 +53,7 @@ from typing import Any, Literal
 
 from canitoolcall import __version__
 from canitoolcall.checks import decode_arguments
+from canitoolcall.probe_redaction import key_forms, redact_report
 from canitoolcall.results import ParsedToolCall, ParseResult
 
 ProbeStatus = Literal["pass", "fail", "error", "skip"]
@@ -720,18 +720,6 @@ _MIN_REDACT = 8
 """Shorter keys are not redacted: replacing a 1-3 character string mangles messages."""
 
 
-def key_forms(key: str) -> list[str]:
-    """The key as it could appear in an echoed header or body: raw, ``Bearer`` form, base64 and percent-encoded."""
-    forms: set[str] = set()
-    for text in (key, f"Bearer {key}", f"Basic {key}"):
-        raw = text.encode("utf-8")
-        forms.update((text, urllib.parse.quote(text, safe=""), urllib.parse.quote_plus(text)))
-        for enc in (base64.b64encode, base64.urlsafe_b64encode):
-            b = enc(raw).decode("ascii")
-            forms.update((b, b.rstrip("=")))
-    return sorted(forms, key=len, reverse=True)  # longest first, so "Bearer <key>" goes before "<key>"
-
-
 def _redact(text: str, secret: str | None) -> str:
     if not secret or len(secret) < _MIN_REDACT:
         return text
@@ -1091,8 +1079,7 @@ class _ResponsesAccumulator(_Accumulator):
             elif slot["done"] != args:
                 self._note(
                     self.problems,
-                    f"tool call {i}: response.function_call_arguments.done has {str(slot['done'])[:80]!r}, "
-                    f"the deltas add up to {args[:80]!r}",
+                    f"tool call {i}: response.function_call_arguments.done differs from the accumulated deltas",
                 )
             calls.append(ParsedToolCall(slot["name"] or "", args))
         streamed = [(c.name, c.arguments_raw) for c in calls]
@@ -1353,7 +1340,10 @@ def evaluate_with_warnings(
         try:
             args = decode_arguments(call.arguments_raw)
         except ValueError as e:
-            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {str(e)[:80]}")
+            # Never quote a truncated server value. A cut can leave a key fragment
+            # in the middle of a longer diagnostic, beyond the final filter's reach.
+            reason = str(e) if len(str(e)) <= 80 else type(e).__name__
+            problems.append(f"call {i} ({call.name}) arguments are not valid JSON: {reason}")
             continue
         if not isinstance(args, dict):
             problems.append(f"call {i} ({call.name}) arguments are {type(args).__name__}, not a JSON object")
@@ -1426,7 +1416,7 @@ def evaluate_with_warnings(
     if exp.expect_content is True and not (result.content or "").strip():
         problems.append("expected a content answer, got none")
     if exp.expect_content is False and (result.content or "").strip():
-        problems.append(f"expected no content, got {(result.content or '')[:80]!r}")
+        problems.append("expected no content, got a content answer")
     if exp.expect_reasoning is True and not result.reasoning_content:
         problems.append("expected reasoning_content, got none")
     if exp.expect_reasoning is False and result.reasoning_content:
@@ -1566,4 +1556,19 @@ def probe(
                 )
                 outcomes.append(ProbeOutcome(sc.id, True, status, detail, 0.0, check=EQUIVALENCE_CHECK, api=api))
     finished = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    return ProbeReport(safe_url(base_url), model, started, tuple(outcomes), finished_at=finished)
+    # Judge the original replies first. Filter every free-text field before returning
+    # the report so Python callers, CLI text and CLI JSON see the same observations.
+    report = ProbeReport(safe_url(base_url), model, started, tuple(outcomes), finished_at=finished)
+    if not api_key:
+        return report
+    clean = redact_report(report.to_dict(), api_key)
+    filtered = tuple(
+        replace(
+            o,
+            detail=row["detail"],
+            warnings=tuple(row["warnings"]),
+            observed=ParseResult.from_dict(row["observed"]) if row["observed"] is not None else None,
+        )
+        for o, row in zip(outcomes, clean["outcomes"], strict=True)
+    )
+    return replace(report, base_url=clean["base_url"], model=clean["model"], outcomes=filtered)
