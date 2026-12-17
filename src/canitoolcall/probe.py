@@ -5,7 +5,7 @@ small set of scripted tool-use scenarios (single call, parallel calls, no-call
 answer, nested and unicode arguments, a no-argument tool, forced
 ``tool_choice``, a follow-up after a tool result, reasoning + call), each
 non-streaming and streaming, and reports pass/fail per scenario plus a
-stream-vs-non-stream equivalence row per scenario.
+structural stream-vs-non-stream comparison per scenario.
 
 ``--api responses`` sends the same scenarios to ``/responses`` (the OpenAI
 Responses API, used by agent CLIs such as Codex CLI) instead: tools as
@@ -15,10 +15,10 @@ the ``response.*`` SSE events. ``--api both`` runs both. The judgments are the
 same; docs/probe-responses-api.md cites the shapes.
 
 Unlike the offline suite this exercises the whole stack (template, sampling,
-parser, server), so outcomes depend on the model's behaviour. Checks are
-therefore structural (a call to the right tool with schema-valid arguments,
-stream == non-stream shape, no marker leakage into content, tool names or
-arguments) rather than exact-text. In ``reasoning_content`` reasoning
+parser, server), so outcomes depend on the model's behaviour. Checks focus
+on call counts, names, schema-valid arguments, requested cities for weather
+calls, structural agreement across modes, and marker leakage into content,
+tool names or arguments. In ``reasoning_content`` reasoning
 delimiters (``<think>``, Harmony channel markup) still fail, but tool-call
 markers are only a warning: the expected reasoning is unknown, and models often
 draft their call (``<tool_call>{...}</tool_call>``) while thinking.
@@ -64,6 +64,7 @@ SCENARIO_CHECK = "scenario"
 """``ProbeOutcome.check`` for a single request judged against its scenario."""
 EQUIVALENCE_CHECK = "stream_equals_nonstream"
 """``ProbeOutcome.check`` for the structural stream-vs-non-stream comparison."""
+_STRUCTURAL_LABEL = "structural match"
 
 # Every marker below is quoted from docs/formats/<family>.md, which were rendered
 # from the official templates/encoders. A server that returns any of them in
@@ -167,6 +168,10 @@ class ProbeExpectation:
     """True: non-empty ``content`` required; False: must be empty; None: not judged."""
     argument_contains: tuple[str, ...] = ()
     """Substrings that must survive verbatim in some string argument value."""
+    exact_calls: bool = False
+    """Require exactly the calls in ``tool_names``, with no extra calls."""
+    argument_values: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)
+    """Per tool and key, expected string values across calls, ignoring order, case and surrounding whitespace."""
 
 
 @dataclass(frozen=True)
@@ -239,6 +244,7 @@ class ProbeOutcome:
             "scenario_id": self.scenario_id,
             "api": self.api,
             "check": self.check,
+            **({"comparison": "structural"} if self.check == EQUIVALENCE_CHECK else {}),
             "stream": self.stream,
             "status": self.status,
             "detail": self.detail,
@@ -283,7 +289,7 @@ class ProbeReport:
             col = "equiv" if o.check == EQUIVALENCE_CHECK else ("stream" if o.stream else "nonstream")
             cells.setdefault((o.api, o.scenario_id), {})[col] = o.status + ("*" if o.warnings else "")
         api_column = any(o.api != "chat" for o in self.outcomes)
-        headers: tuple[str, ...] = ("scenario", "non-stream", "stream", "stream=non-stream")
+        headers: tuple[str, ...] = ("scenario", "non-stream", "stream", _STRUCTURAL_LABEL)
         rows = [
             ((api,) if api_column else ())
             + (sid, row.get("nonstream", "-"), row.get("stream", "-"), row.get("equiv", "-"))
@@ -316,7 +322,7 @@ class ProbeReport:
 
 
 def _label(o: ProbeOutcome) -> str:
-    mode = "stream=non-stream" if o.check == EQUIVALENCE_CHECK else ("stream" if o.stream else "non-stream")
+    mode = _STRUCTURAL_LABEL if o.check == EQUIVALENCE_CHECK else ("stream" if o.stream else "non-stream")
     return f"{o.scenario_id} [{mode if o.api == 'chat' else f'{o.api} {mode}'}]"
 
 
@@ -380,13 +386,22 @@ def _user(text: str) -> dict[str, Any]:
     return {"role": "user", "content": text}
 
 
+def _weather_expectation(*cities: str) -> ProbeExpectation:
+    return ProbeExpectation(
+        tool_names=("get_weather",) * len(cities),
+        exact_calls=True,
+        required_argument_keys={"get_weather": ("city",)},
+        argument_values={"get_weather": {"city": cities}},
+    )
+
+
 BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         id="single-call",
         description="One obvious call with a single string argument.",
         messages=(_user("What's the weather in Paris right now? Use the tool."),),
         tools=(_WEATHER,),
-        expect=ProbeExpectation(tool_names=("get_weather",), required_argument_keys={"get_weather": ("city",)}),
+        expect=_weather_expectation("Paris"),
     ),
     Scenario(
         id="parallel-calls",
@@ -398,9 +413,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
             ),
         ),
         tools=(_WEATHER,),
-        expect=ProbeExpectation(
-            tool_names=("get_weather", "get_weather"), min_calls=2, required_argument_keys={"get_weather": ("city",)}
-        ),
+        expect=_weather_expectation("Paris", "Tokyo"),
         extra_body={"parallel_tool_calls": True},
     ),
     Scenario(
@@ -422,6 +435,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
         tools=(_CREATE_EVENT,),
         expect=ProbeExpectation(
             tool_names=("create_event",),
+            exact_calls=True,
             required_argument_keys={"create_event": ("title", "attendees", "location")},
         ),
     ),
@@ -434,6 +448,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
         tools=(_SAVE_NOTE,),
         expect=ProbeExpectation(
             tool_names=("save_note",),
+            exact_calls=True,
             required_argument_keys={"save_note": ("title", "body")},
             argument_contains=("東京", "🚀"),
         ),
@@ -443,7 +458,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
         description="A tool without parameters: arguments must still be a JSON object ('{}'), not ''.",
         messages=(_user("What time is it on the server? Use the tool."),),
         tools=(_SERVER_TIME,),
-        expect=ProbeExpectation(tool_names=("get_server_time",)),
+        expect=ProbeExpectation(tool_names=("get_server_time",), exact_calls=True),
     ),
     Scenario(
         id="forced-tool-choice",
@@ -451,7 +466,7 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
         messages=(_user("Tell me something about Lisbon."),),
         tools=(_WEATHER, _SAVE_NOTE),
         tool_choice={"type": "function", "function": {"name": "get_weather"}},
-        expect=ProbeExpectation(tool_names=("get_weather",), required_argument_keys={"get_weather": ("city",)}),
+        expect=_weather_expectation("Lisbon"),
     ),
     Scenario(
         id="tool-result-followup",
@@ -487,7 +502,9 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
             ),
         ),
         tools=(_RECORD_ANSWER,),
-        expect=ProbeExpectation(tool_names=("record_answer",), required_argument_keys={"record_answer": ("answer",)}),
+        expect=ProbeExpectation(
+            tool_names=("record_answer",), exact_calls=True, required_argument_keys={"record_answer": ("answer",)}
+        ),
     ),
 )
 """The default scenario set."""
@@ -1345,7 +1362,10 @@ def evaluate_with_warnings(
     calls_wrong = False
     if exp.tool_names:
         need = max(exp.min_calls, len(exp.tool_names))
-        if len(names) < need:
+        if exp.exact_calls and len(names) != len(exp.tool_names):
+            problems.append(f"expected exactly {len(exp.tool_names)} tool call(s) {list(exp.tool_names)}, got {names}")
+            calls_wrong = len(names) < len(exp.tool_names)
+        elif len(names) < need:
             problems.append(f"expected at least {need} tool call(s) {list(exp.tool_names)}, got {names}")
             calls_wrong = True
         elif not _is_subsequence(exp.tool_names, names):
@@ -1357,6 +1377,14 @@ def evaluate_with_warnings(
         for name, args in decoded:
             if name == tool and (missing := [k for k in keys if k not in args]):
                 problems.append(f"{tool} call is missing argument(s) {missing}")
+    # Avoid diagnosing missing or malformed calls a second time as wrong values.
+    if not problems:
+        for tool, fields in exp.argument_values.items():
+            for key, expected in fields.items():
+                raw = [args.get(key) for name, args in decoded if name == tool]
+                actual = sorted(v.strip().casefold() for v in raw if isinstance(v, str))
+                if len(actual) != len(raw) or actual != sorted(v.strip().casefold() for v in expected):
+                    problems.append(f"argument value mismatch for {tool}.{key}: expected {list(expected)} in any order")
     if exp.argument_contains:
         values = [s for _, a in decoded for s in _strings(a)]
         lost = [s for s in exp.argument_contains if not any(s in v for v in values)]

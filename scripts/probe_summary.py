@@ -43,7 +43,7 @@ def _column(o: dict[str, Any]) -> str:
 
 
 def _label(o: dict[str, Any]) -> str:
-    mode = {"equiv": "stream=non-stream", "stream": "stream", "nonstream": "non-stream"}[_column(o)]
+    mode = {"equiv": "structural match", "stream": "stream", "nonstream": "non-stream"}[_column(o)]
     return f"{o.get('scenario_id')} [{mode}]"
 
 
@@ -69,7 +69,7 @@ def render(report: dict[str, Any], exit_code: str | None = None) -> str:
         f"Model {escape(report.get('model'))} at {escape(report.get('base_url'))}, "
         f"canitoolcall {escape(report.get('canitoolcall_version'))}.",
         "",
-        "| scenario | non-stream | stream | stream=non-stream |",
+        "| scenario | non-stream | stream | structural match |",
         "|---|---|---|---|",
     ]
     cells: dict[str, dict[str, str]] = {}

@@ -139,7 +139,7 @@ def test_marker_leak_in_stream_only(mock_openai: Any) -> None:
     st = outcome(report, "single-call", stream=True)
     assert st.status == "fail"
     assert "marker '<tool_call>' leaked into content" in (st.detail or "")
-    assert "expected at least 1 tool call" in (st.detail or "")
+    assert "expected exactly 1 tool call" in (st.detail or "")
     eq = outcome(report, "single-call", equiv=True)
     assert eq.status == "fail" and "tool_calls" in (eq.detail or "")
 
@@ -211,7 +211,7 @@ def test_missing_calls_with_markers_only_in_reasoning_fail_with_a_hint(mock_open
         o = outcome(report, "parallel-calls", stream=stream)
         assert o.status == "fail"
         detail = o.detail or ""
-        assert detail.startswith("expected at least 2 tool call(s)")
+        assert detail.startswith("expected exactly 2 tool call(s)")
         assert "hint: reasoning_content contains '</tool_call>', '<tool_call>'" in detail
         assert "leaked into reasoning_content" not in detail
 
@@ -287,8 +287,54 @@ def test_parallel_call_dropped_in_stream(mock_openai: Any) -> None:
     report = probe(mock_openai.base_url, "m", scenarios=sc)
     assert outcome(report, "parallel-calls", stream=False).status == "pass"
     st = outcome(report, "parallel-calls", stream=True)
-    assert st.status == "fail" and "expected at least 2 tool call(s)" in (st.detail or "")
+    assert st.status == "fail" and "expected exactly 2 tool call(s)" in (st.detail or "")
     assert outcome(report, "parallel-calls", equiv=True).status == "fail"
+    assert "parallel-calls [structural match] fail" in report.render_text()
+
+
+@pytest.mark.parametrize(
+    ("sid", "cities", "problem"),
+    [
+        ("single-call", ("Paris", "Paris"), "expected exactly 1 tool call"),
+        ("single-call", ("Tokyo",), "argument value mismatch for get_weather.city"),
+        ("forced-tool-choice", ("Paris",), "argument value mismatch for get_weather.city"),
+        ("parallel-calls", ("Paris", "Tokyo", "Tokyo"), "expected exactly 2 tool call"),
+        ("parallel-calls", ("Paris", "Paris"), "argument value mismatch for get_weather.city"),
+        ("parallel-calls", ("Paris and Tokyo", "Paris"), "argument value mismatch for get_weather.city"),
+        ("parallel-calls", (" Tokyo ", "PARIS"), None),
+    ],
+)
+def test_weather_expectations_across_apis(
+    mock_openai: Any, sid: str, cities: tuple[str, ...], problem: str | None
+) -> None:
+    calls = tuple(("get_weather", json.dumps({"city": city})) for city in cities)
+    mock_openai.override(sid, tool_calls=calls)
+    sc = next(s for s in BUILTIN_SCENARIOS if s.id == sid)
+    report = probe(mock_openai.base_url, "m", scenarios=[sc], apis=("chat", "responses"))
+    for row in report.outcomes:
+        if row.check == EQUIVALENCE_CHECK:
+            # Both modes returned the same shape, even for incorrect calls.
+            assert row.status == "pass" and row.to_dict()["comparison"] == "structural"
+        elif problem is None:
+            assert row.status == "pass"
+        else:
+            assert row.status == "fail" and problem in (row.detail or "")
+
+
+@pytest.mark.parametrize("stream_error", [False, True])
+def test_value_mismatch_is_distinct_from_transport_error(mock_openai: Any, stream_error: bool) -> None:
+    sid = "parallel-calls"
+    mock_openai.override(sid, stream=False, tool_calls=(("get_weather", '{"city":"Paris"}'),) * 2)
+    if stream_error:
+        mock_openai.override(sid, stream=True, status=503)
+    report = probe(mock_openai.base_url, "m", scenarios=[s for s in BUILTIN_SCENARIOS if s.id == sid])
+    ns, st, comparison = report.outcomes
+    assert ns.status == "fail" and "argument value mismatch" in (ns.detail or "")
+    if stream_error:
+        assert st.status == "error" and "503" in (st.detail or "")
+        assert comparison.status == "skip"
+    else:
+        assert st.status == comparison.status == "pass"
 
 
 def test_empty_string_arguments_fail(mock_openai: Any) -> None:
@@ -441,7 +487,7 @@ def test_report_json_and_text(mock_openai: Any) -> None:
     assert row["status"] == "fail" and row["observed"]["content"] == "<|im_end|>42"
     text = report.render_text()
     header = next(line for line in text.splitlines() if line.startswith("scenario"))
-    assert header.split() == ["scenario", "non-stream", "stream", "stream=non-stream"]
+    assert header.split() == ["scenario", "non-stream", "stream", "structural", "match"]
     no_call = next(line for line in text.splitlines() if line.startswith("no-call"))
     # the equivalence row is structural: content is present in both modes
     assert no_call.split() == ["no-call", "pass", "fail", "pass"]
@@ -516,6 +562,7 @@ def test_evaluate_expectations() -> None:
     order = _scenario(tool_names=("get_weather", "get_weather"), min_calls=2)
     one = _call("get_weather", '{"city": "a"}')
     assert evaluate(order, ParseResult(tool_calls=(one, one)))[0] == "pass"
+    assert evaluate(order, ParseResult(tool_calls=(one, one, one)))[0] == "pass"
     assert evaluate(order, ParseResult(tool_calls=(one,)))[0] == "fail"
     keeps = _scenario(tool_names=("get_weather",), argument_contains=("東京",))
     assert evaluate(keeps, ParseResult(tool_calls=(_call("get_weather", '{"city": "東京"}'),)))[0] == "pass"

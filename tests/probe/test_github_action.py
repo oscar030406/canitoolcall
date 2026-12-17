@@ -76,7 +76,7 @@ SMALL_MARKDOWN = """\
 
 Model mock-model at http\u200b://127.0.0.1:8011/v1, canitoolcall 0.2.0.
 
-| scenario | non-stream | stream | stream=non-stream |
+| scenario | non-stream | stream | structural match |
 |---|---|---|---|
 | single-call | pass | pass\\* | pass |
 | parallel-calls | pass | **fail** | - |
