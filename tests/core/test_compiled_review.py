@@ -148,7 +148,7 @@ def test_custom_build_timeout_has_explicit_diagnostic(compiled, tmp_path, monkey
 
 
 @pytest.mark.parametrize("harness_error", [None, "synthetic previously recorded harness error"])
-def test_error_is_a_fixture_outcome_not_an_unusable_report(compiled, tmp_path, harness_error):
+def test_error_survives_report_read_for_comparison_rejection(compiled, tmp_path, harness_error):
     cases = [
         {"fixture_id": "old-error", "status": "error", "harness_error": harness_error},
         {"fixture_id": "good", "status": "pass"},
@@ -177,16 +177,17 @@ def test_verify_forwards_timeout_to_both_builds_and_reports_other_changes(
 
     def replay(_root, _families, dest, _env):
         return (
-            {"fixed": "error", "other": "fail", "unchanged": "error", "skip": "unsupported"}
+            {"fixed": "fail", "other": "pass", "unchanged": "pass", "skip": "unsupported"}
             if dest.name == "base"
             else {
                 "fixed": "pass",
-                "other": "error",
-                "unchanged": "error",
+                "other": "soft_pass",
+                "unchanged": "pass",
                 "skip": "unsupported",
             }
         )
 
+    monkeypatch.setattr(compiled, "expected_ids", lambda *_: {"fixed", "other", "unchanged", "skip"})
     monkeypatch.setattr(compiled, "build", build)
     monkeypatch.setattr(compiled, "replay", replay)
     args = [root, "ollama", 22, ["glm"], tmp_path / "out.json", 2]

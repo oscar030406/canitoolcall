@@ -37,7 +37,7 @@ SCRIPTS = str(ROOT / "scripts")
 for _dir in (SCRIPTS, str(ROOT / "src")):  # also when loaded by file path or without site-packages, as the tests do
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
-from replay_report import check_inventories, read_cases  # noqa: E402
+from replay_report import compare, expected_ids, print_comparison, read_cases  # noqa: E402
 
 from canitoolcall.adapters import venv_python  # noqa: E402  (standard library only)
 
@@ -138,6 +138,11 @@ def main() -> int:
     if a.build_jobs is not None or a.build_timeout is not None:
         ap.error("--build-jobs and --build-timeout are only supported for compiled engines")
 
+    try:
+        expected = expected_ids(ROOT, a.family)
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"invalid fixture selection: {e}", file=sys.stderr)
+        return 3
     repo, package, prefix = ENGINES[a.engine]
     pr = gh_json(f"repos/{repo}/pulls/{a.pr}")
     base, head = pr["base"]["sha"], pr["head"]["sha"]  # type: ignore[index]
@@ -192,30 +197,18 @@ def main() -> int:
             else:
                 t.unlink(missing_ok=True)
 
-    b, h = results["base"], results["head"]
     try:
-        check_inventories(b, h)
+        comparison = compare(results["base"], results["head"], expected)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         return 3
-    changed = sorted((k, b[k], h[k]) for k in b if b[k] != h[k])
-    fixed = [c for c in changed if c[1] in ("fail", "error") and c[2] in ("pass", "soft_pass")]
-    regressed = [c for c in changed if c[1] in ("pass", "soft_pass") and c[2] in ("fail", "error")]
-    unsupported = sum(status == "unsupported" for status in h.values())
-    report.update(fixtures=len(b), unsupported=unsupported, changed=changed, fixed=len(fixed), regressed=len(regressed))
-
-    other = len(changed) - len(fixed) - len(regressed)
+    report.update(comparison)
     print(f"{repo}#{a.pr}  base {base[:9]} -> head {head[:9]}")
     print(f"({len(files)} file(s) swapped into the pinned {a.engine})")
-    print(
-        f"fixtures replayed: {len(b)} ({unsupported} unsupported)   fixed: {len(fixed)}   "
-        f"regressed: {len(regressed)}   other changes: {other}"
-    )
-    for k, s0, s1 in changed:
-        print(f"  {k}: {s0} -> {s1}")
+    print_comparison(comparison)
     if a.json:
         a.json.write_text(json.dumps(report, indent=2))
-    return 1 if regressed else 0
+    return 1 if comparison["regressed"] else 0
 
 
 if __name__ == "__main__":

@@ -86,6 +86,7 @@ def run_verifier(
         assert (engine, package) == ("sglang", "sglang")
         return root
 
+    monkeypatch.setattr(verifier, "expected_ids", lambda *_: {"fam/a", "fam/b"})
     monkeypatch.setattr(verifier, "gh_json", gh_json)
     monkeypatch.setattr(verifier, "gh_raw", gh_raw)
     monkeypatch.setattr(verifier, "package_root", package_root)
@@ -137,28 +138,36 @@ def run_verifier(
 @pytest.mark.parametrize(
     ("before", "after", "code", "changed", "fixed", "regressed"),
     [
-        pytest.param(cases(("fam/a", "pass")), cases(("fam/a", "pass")), 0, [], 0, 0, id="unchanged"),
+        pytest.param(
+            cases(("fam/a", "pass"), ("fam/b", "pass")),
+            cases(("fam/a", "pass"), ("fam/b", "pass")),
+            0,
+            [],
+            0,
+            0,
+            id="unchanged",
+        ),
         pytest.param(
             cases(("fam/a", "pass"), ("fam/b", "soft_pass")),
-            cases(("fam/b", "error"), ("fam/a", "fail"), returncode=1),
+            cases(("fam/b", "fail"), ("fam/a", "fail"), returncode=1),
             1,
-            [["fam/a", "pass", "fail"], ["fam/b", "soft_pass", "error"]],
+            [["fam/a", "pass", "fail"], ["fam/b", "soft_pass", "fail"]],
             0,
             2,
             id="regressions-and-reordered-inventory",
         ),
         pytest.param(
-            cases(("fam/a", "fail"), ("fam/b", "error"), returncode=1),
+            cases(("fam/a", "fail"), ("fam/b", "fail"), returncode=1),
             cases(("fam/a", "pass"), ("fam/b", "soft_pass")),
             0,
-            [["fam/a", "fail", "pass"], ["fam/b", "error", "soft_pass"]],
+            [["fam/a", "fail", "pass"], ["fam/b", "fail", "soft_pass"]],
             2,
             0,
             id="improvements",
         ),
         pytest.param(
-            cases(("fam/a", "fail"), ("fam/b", "error"), ("fam/c", "unsupported"), returncode=1),
-            cases(("fam/a", "fail"), ("fam/b", "error"), ("fam/c", "unsupported"), returncode=1),
+            cases(("fam/a", "fail"), ("fam/b", "unsupported"), returncode=1),
+            cases(("fam/a", "fail"), ("fam/b", "unsupported"), returncode=1),
             0,
             [],
             0,
@@ -166,10 +175,10 @@ def run_verifier(
             id="existing-failures-and-unsupported",
         ),
         pytest.param(
-            cases(("fam/a", "pass"), ("fam/b", "unsupported")),
+            cases(("fam/a", "pass"), ("fam/b", "pass")),
             cases(("fam/a", "soft_pass"), ("fam/b", "pass")),
             0,
-            [["fam/a", "pass", "soft_pass"], ["fam/b", "unsupported", "pass"]],
+            [["fam/a", "pass", "soft_pass"]],
             0,
             0,
             id="other-changes",
@@ -230,6 +239,33 @@ def test_incomparable_inventories_are_not_reported_as_success(
     assert result.stderr and "Traceback" not in result.stderr
     assert result.stdout == ""
     assert not result.report.exists()
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "diagnostic"),
+    [
+        (cases(("fam/a", "fail")), cases(("fam/a", "pass")), "missing at both revisions: fam/b"),
+        (
+            cases(("fam/a", "error"), ("fam/b", "pass")),
+            cases(("fam/a", "pass"), ("fam/b", "pass")),
+            "harness error at base: fam/a",
+        ),
+        (
+            cases(("fam/a", "unsupported"), ("fam/b", "pass")),
+            cases(("fam/a", "pass"), ("fam/b", "pass")),
+            "fam/a: unsupported -> pass",
+        ),
+        (
+            cases(("fam/a", "unsupported"), ("fam/b", "unsupported")),
+            cases(("fam/a", "unsupported"), ("fam/b", "unsupported")),
+            "no supported fixtures",
+        ),
+    ],
+)
+def test_unreliable_comparison_has_no_fix_claim(run_verifier, before, after, diagnostic):
+    result = run_verifier(before, after)
+    assert result.code == 3 and diagnostic in result.stderr
+    assert result.stdout == "" and not result.report.exists()
 
 
 @pytest.mark.parametrize("side", ["base", "head"])
