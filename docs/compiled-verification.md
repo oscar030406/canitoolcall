@@ -77,19 +77,22 @@ The hashes distinguish an absent pre-existing build from a preserved one.
 
 Exit 0 means no regression in a complete, comparable replay; exit 1 means a
 previously passing fixture failed; exit 3 means no reliable comparison was
-obtained. Missing, malformed or duplicate case records and build failures return
-3 instead of a misleading success; these report checks live in `scripts/replay_report.py`, shared
-with the Python path. A valid per-fixture `error` (including a
-recorded `harness_error`) is retained, just as on the Python path: error-to-pass
-is a fix, pass-to-error a regression, and a pre-existing error alone does not
-invalidate the comparison. The summary includes the same `other changes` count.
+obtained. Both routes use `scripts/replay_report.py` to read the requested
+fixture IDs before running either revision. Missing, unexpected, malformed or
+duplicate cases invalidate the comparison, even if both revisions omit the
+same fixture. Build failures also return 3.
 
-Two stricter coverage checks are intentional: an all-unsupported compiled
-replay, or a fixture switching between supported and unsupported, returns 3.
-No compiled parser behavior was exercised in the former case; changed support
-cannot establish a like-for-like revision comparison in the latter. The Python
-path retains its existing policy. Likewise, compiled `--json` refuses to replace
-an existing export; the Python path's existing overwrite behavior is unchanged.
+A case or check with status `error`, or a recorded `harness_error`, stops
+the comparison on either side. Only a transition from `fail` to `pass` or
+`soft_pass` counts as a fix. The reverse counts as a regression.
+Transitions between `pass` and `soft_pass` count as other changes.
+
+Both routes return 3 if all cases are unsupported or if support changes.
+For changed coverage the diagnostic lists affected IDs and their before
+and after statuses. The compiled JSON receipt includes the diagnostic
+under `error`. The Python route prints the diagnostic to stderr and skips
+the export. On a successful comparison, compiled `--json` refuses to
+replace an existing export while the Python route allows overwriting.
 
 Reports are completely written in a temporary file in the destination directory
 before publication. The optional export uses a no-clobber hard link, requiring
