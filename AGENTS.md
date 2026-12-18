@@ -36,6 +36,8 @@ uv run python scripts/engines/prefetch_hf.py   # tokenizer/template files only, 
 
 ## Ask the matrix over MCP
 
+For lookup without a probe tool, use this checkout's [read-only client setup](docs/agent-clients.md) with a local matrix. The published 0.3.0 CLI lacks `--lookup-only`.
+
 `pip install 'canitoolcall[mcp]'` adds a stdio MCP server: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp [--matrix PATH_OR_URL] [--allow-base-url URL] [--allow-api-key-env VAR=URL]`. Tools: `lookup`, `list_families`, `list_engines`, `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`; generic clients use `{"mcpServers": {"canitoolcall": {"command": "uvx", "args": ["--from", "canitoolcall[mcp]", "canitoolcall", "mcp"]}}}`. `probe` sends requests, but only to loopback unless the operator allowed more at startup with `--allow-base-url`, and it sends an API key only if the operator bound a variable to that exact URL with `--allow-api-key-env VAR=URL`; refusals are generic by design. Use it only for a server the person you work for named. Details and the security note are in the README FAQ.
 
 For failures, start with the [read-only diagnostic skill](skills/canitoolcall-diagnose/SKILL.md) or the [local client example](examples/README.md). Ask for a minimal `probe --summary-json` report and confirm the model and engine pin separately. Keep detailed probe JSON and local paths private.

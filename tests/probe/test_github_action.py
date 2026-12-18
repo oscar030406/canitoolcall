@@ -352,6 +352,29 @@ def test_action_steps_pass_on_a_conforming_server(mock_openai: Any, tmp_path: Pa
 
 
 @needs_bash
+def test_action_loopback_pilot(mock_openai: Any, tmp_path: Path) -> None:
+    """Only the streamed parallel call should change when its missing index is restored."""
+    outcomes = []
+    for phase, omit, code in (("before", True, "1"), ("after", False, "0")):
+        mock_openai.override("parallel-calls", stream=True, omit_index=omit)
+        work = tmp_path / phase
+        work.mkdir()
+        result = _run_action(work, mock_openai.base_url, args="--api chat")
+        assert result["outputs"]["exit-code"] == code
+        _assert_summary_only(result)
+        report = json.loads(result["report"].read_text(encoding="utf-8"))
+        outcomes.append(
+            {(row["scenario_id"], row["stream"], row["check"]): row["status"] for row in report["outcomes"]}
+        )
+    before, after = outcomes
+    assert before.keys() == after.keys()
+    assert all(status == "pass" for status in after.values())
+    assert {k: status for k, status in before.items() if status != after[k]} == {
+        ("parallel-calls", True, "scenario"): "fail"
+    }
+
+
+@needs_bash
 def test_action_steps_do_not_show_a_stale_report_when_unreachable(tmp_path: Path) -> None:
     r = _run_action(tmp_path, f"http://127.0.0.1:{_closed_port()}/v1", stale=True)
     assert r["outputs"]["exit-code"] == "2"

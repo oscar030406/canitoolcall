@@ -1,5 +1,7 @@
 # CanIToolCall
 
+<!-- mcp-name: io.github.redd34/canitoolcall -->
+
 [![PyPI](https://img.shields.io/pypi/v/canitoolcall)](https://pypi.org/project/canitoolcall/)
 [![Python](https://img.shields.io/pypi/pyversions/canitoolcall)](https://pypi.org/project/canitoolcall/)
 [![CI](https://github.com/redd34/canitoolcall/actions/workflows/ci.yml/badge.svg)](https://github.com/redd34/canitoolcall/actions/workflows/ci.yml)
@@ -10,7 +12,7 @@
 
 It is for people who serve open-weight models and build agents on them, for inference-engine maintainers checking a parser change, and for model teams shipping a new tool-call format.
 
-[![The CanIToolCall matrix: 9 model families × 5 inference engines, from the 2026-11-15 snapshot](https://raw.githubusercontent.com/redd34/canitoolcall/main/docs/img/matrix.png)](https://redd34.github.io/canitoolcall/)
+[![Find a model in the December 17 matrix. Gemma 4 parallel calls on SGLang 1.0.0 show one failure and two passes.](https://raw.githubusercontent.com/redd34/canitoolcall/main/docs/img/matrix.png)](https://redd34.github.io/canitoolcall/)
 
 **Check your own server in one line** (vLLM, SGLang, llama-server, Ollama, LM Studio or any OpenAI-compatible API):
 
@@ -40,17 +42,22 @@ Benchmarks such as BFCL measure how good a *model* is at choosing tools. CanIToo
 
 ## What we found
 
-**Every engine we tested has tool-call parser bugs.** Replaying 500 fixtures through the parsers of five engines, pinned as in 0.2.0 (vLLM 0.30.0), the triage found **35 engine bugs**, plus **10 already-reported bugs** that still reproduce. (0.1 counted 22; the findings added in 0.2 came from the [recovery contract](docs/formats/recovery.md) and its truncation fixtures, not from new engine versions, and one more transformers case was triaged after 0.2.0 ([#23](https://github.com/redd34/canitoolcall/issues/23)). A finding is one root cause, often across many fixtures.) Two examples: multi-token streaming deltas silently drop tool calls or their arguments, and marker text such as `</tool_call>` inside a valid JSON argument breaks parsing in every engine.
+The [December 17 snapshot](results/2026-12-17/README.md) covers 588 fixtures across six engines. A single family can include models with very different coverage. For example, Ollama passed 12 DeepSeek cases, but all 17 DeepSeek-V3.2 cases were unsupported. The family result alone cannot tell you whether that model works.
 
-| Engine | Version | Fixtures it supports | Pass | Soft pass | Fail | Engine bugs found | Known upstream, still reproducing |
-|---|---|---:|---:|---:|---:|---:|---:|
-| vLLM | 0.30.0 | 498 | 270 | 93 | 135 | 10 | 6 |
-| SGLang | 0.5.20 | 476 | 200 | 70 | 206 | 11 | 0 |
-| llama.cpp | `a25c9865` | 464 | 287 | 53 | 124 | 6 | 1 |
-| Ollama | `7af39318` | 273 | 234 | 13 | 26 | 4 | 3 |
-| HF transformers | 5.17.0 | 51 | 34 | 7 | 10 | 4 | 0 |
+Use **Find a model** to choose a repository, engine pin and scenario. Follow the fixture link to see what failed, or share the selection link. The directory and family grid also work without JavaScript.
 
-Engines support different subsets of the fixtures, so these numbers are **not a ranking**. Some fails come from a deliberate policy (for example, output cut off by `max_tokens`), not from a mis-parse; [`triage.jsonl`](results/2026-11-15/triage.jsonl) classifies every failing case and gives a repro command for each. These numbers are from the committed [2026-11-15 snapshot](results/2026-11-15/) (the nightly, on Linux x86_64), taken with vLLM 0.30.0 and 500 fixtures. Since then the vLLM pin is 0.34.0 and the corpus has 555 fixtures (MiniMax M2.x and Seed-OSS added); the [nightly matrix](https://redd34.github.io/canitoolcall/) replays those, and this table changes with the next committed snapshot. The [2026-09-25 snapshot](results/2026-09-25/) on macOS arm64 matched Linux except one Ollama integer-overflow value that depends on the CPU.
+| Engine | Version | Pass | Soft pass | Fail | Error | Unsupported |
+|---|---|---:|---:|---:|---:|---:|
+| vLLM | 0.34.0 | 346 | 102 | 138 | 0 | 2 |
+| SGLang | 1.0.0 | 310 | 94 | 152 | 0 | 32 |
+| llama.cpp | a25c9865 | 321 | 67 | 141 | 0 | 59 |
+| Ollama | 7af39318 | 243 | 31 | 32 | 0 | 282 |
+| HF transformers | 5.27.1 | 34 | 27 | 14 | 0 | 513 |
+| mlx-lm | 0.32.2 | 187 | 73 | 37 | 0 | 291 |
+
+Compare engines only on fixtures they both support. The 514 failing cases include policy differences, and several cases may share a root cause. December triage is pending.
+
+For a root-cause analysis, see the [November 15 snapshot](results/2026-11-15/README.md) and [triage with reproduction commands](results/2026-11-15/triage.jsonl). That earlier run covered five engines and 500 fixtures. Its 35 engine bugs and 10 previously reported bugs refer to those versions.
 
 ### Reported upstream
 
@@ -77,7 +84,7 @@ flowchart TB
     T["Official chat-template<br/>renders"] --> F
     E["Engine test-suite<br/>cases"] --> F
     B["Public bug<br/>reports"] --> F
-    F["Fixture (555 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
+    F["Fixture (588 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
     N --> P["Each engine's own parser code<br/>vLLM · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
@@ -185,7 +192,7 @@ Other useful commands:
 
 - `canitoolcall engines` lists the engine adapters, whether each one is set up, and the interpreter it uses.
 - `canitoolcall validate` checks fixtures against the spec.
-- `canitoolcall matrix --results results/2026-11-15` renders the latest committed snapshot of real runs through all five engines. [`results/2026-11-15/README.md`](results/2026-11-15/README.md) explains the snapshot, and its `triage.jsonl` classifies every failure, with a repro command for each.
+- `canitoolcall matrix --results results/2026-12-17` renders the [six-engine snapshot](results/2026-12-17/README.md) offline. Open `site/_build/index.html` to search it.
 
 ## What it checks
 
@@ -325,7 +332,11 @@ Lookup reads the [published matrix](https://redd34.github.io/canitoolcall/matrix
 
 If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with your site URL, percent-encoded (`:` as `%3A`, `/` as `%2F`). The snippets on cell pages use the URL the site was built with (`canitoolcall matrix --site-url URL`), or the published site's URL without it.
 
-**Can my agent ask this over MCP?** Yes. `pip install 'canitoolcall[mcp]'` adds `canitoolcall mcp`, a stdio [MCP](https://modelcontextprotocol.io) server with four tools: `lookup` (same answer as `canitoolcall lookup --json`), `list_families`, `list_engines` and `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`. Other clients (generic `mcpServers` JSON):
+<a id="mcp-setup"></a>
+
+**Can my agent ask this over MCP?** Yes. For read-only access from a checkout, follow [agent client setup](docs/agent-clients.md). The [MCP Registry manifest](docs/mcp-registry.md) targets 0.4.0 and is staged for review. The released 0.3.0 CLI lacks `--lookup-only`.
+
+**Full server.** `pip install 'canitoolcall[mcp]'` adds `canitoolcall mcp`, a stdio [MCP](https://modelcontextprotocol.io) server with four tools: `lookup` (same answer as `canitoolcall lookup --json`), `list_families`, `list_engines` and `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`. Other clients (generic `mcpServers` JSON):
 
 ```json
 {

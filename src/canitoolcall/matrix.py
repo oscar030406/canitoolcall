@@ -2,7 +2,7 @@
 
 Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
 
-* ``index.html``: the family x engine@version grid (headline status, strict
+* ``index.html``: verified model search, the family x engine@version grid (headline status, strict
   pass rate, soft passes shown separately, and the checks below 100 %), an
   engine x check pass-rate table, and the metadata of every run.
 * ``cells/<engine>/<version>/<family>.html``: one page per cell with per-check
@@ -809,6 +809,45 @@ def matrix_json(
     }
 
 
+def _finder_entry(
+    model: str, cell: Cell, row: Mapping[str, Any], views: Sequence[CaseView], fixtures: Mapping[str, Fixture]
+) -> dict[str, Any]:
+    """Index verified model pages only. Match their fixture order, attribution and realistic statuses."""
+    from canitoolcall.breakdowns import scenario_label
+
+    groups: dict[str, list[CaseView]] = {"": list(views)}
+    for view in views:
+        groups.setdefault(scenario_label(fixtures[view.fixture_id]), []).append(view)
+
+    scenarios: dict[str, Any] = {}
+    for label, group in groups.items():
+        direct, shared = _empty_counts(), _empty_counts()
+        for view in group:
+            bucket = direct if fixtures[view.fixture_id].reference_model == model else shared
+            bucket[view.status.value] += 1
+        counts = {key: direct[key] + shared[key] for key in direct if direct[key] or shared[key]}
+        first = group[0]  # failures before errors, soft passes, unsupported and passing fixtures
+        result: dict[str, Any] = {"counts": counts, "basis": _evidence_basis(direct, shared)}
+        if first.status is not Status.PASS:
+            result["example"] = {
+                "id": first.fixture_id,
+                "anchor": first.anchor,
+                "status": first.status.value,
+            }
+        scenarios[label] = result
+
+    return {
+        "engine": cell.engine,
+        "pin": cell.engine_version,
+        "date": _date(cell.run_at),
+        "family": cell.family,
+        "cell": cell_path(cell.engine, cell.engine_version, cell.family),
+        "page": row["page"],
+        "status": row["status"],
+        "scenarios": scenarios,
+    }
+
+
 def render_site(
     results_dir: Path,
     out_dir: Path,
@@ -882,23 +921,7 @@ def render_site(
         "site_url": base_url,
     }
 
-    index = out_dir / "index.html"
-    index.write_text(
-        env.get_template("index.html").render(
-            root="",
-            matrix=matrix,
-            cell_path=cell_path,
-            data_files=data_files,
-            verified_runs=verified_runs,
-            engine_checks=engine_checks,
-            all_checks=all_checks,
-            latest=latest,
-            page_url=base_url,
-            **common,
-        ),
-        encoding="utf-8",
-    )
-
+    finder: dict[str, list[dict[str, Any]]] = {}
     cell_tpl = env.get_template("cell.html")
     model_pages: set[Path] = set()
     for cell, published in zip(matrix.cells, document["cells"], strict=True):
@@ -938,6 +961,8 @@ def render_site(
         for model, row in models.items():
             # Use exactly the row published in matrix.json for the verdict and totals.
             cases = [c for c in cell.cases if model in fixture_models[c.fixture_id]]
+            model_views = [v for v in views if model in fixture_models[v.fixture_id]]
+            finder.setdefault(model, []).append(_finder_entry(model, cell, row, model_views, corpus.fixtures))
             reasons = {c.reason for c in cases}
             path = out_dir / row["page"]
             if path.resolve() != out_dir.resolve() / row["page"]:
@@ -955,13 +980,31 @@ def render_site(
                     row=row,
                     common_reason=next(iter(reasons)) if len(reasons) == 1 else None,
                     breakdown=model_breakdown(cases, corpus.fixtures, syn),
-                    views=[v for v in views if model in fixture_models[v.fixture_id]],
+                    views=model_views,
                     fixture_models=fixture_models,
                     page_url=f"{base_url}{row['page']}" if base_url else None,
                     **common,
                 ),
                 encoding="utf-8",
             )
+    index = out_dir / "index.html"
+    index.write_text(
+        env.get_template("index.html").render(
+            root="",
+            finder=dict(sorted(finder.items())),
+            matrix=matrix,
+            cell_path=cell_path,
+            data_files=data_files,
+            verified_runs=verified_runs,
+            engine_checks=engine_checks,
+            all_checks=all_checks,
+            latest=latest,
+            page_url=base_url,
+            **common,
+        ),
+        encoding="utf-8",
+    )
+
     _prune_model_pages(out_dir, model_pages)
     if base_url:
         pages = [base_url] + [f"{base_url}{c['page']}" for c in document["cells"]]

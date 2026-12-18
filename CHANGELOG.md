@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Search verified model results by engine pin and scenario. Share a selection link, inspect the failing fixture or browse the static directory without JavaScript.
+- [December 17 snapshot](results/2026-12-17/README.md) with six engine reports, checksums and reproduction instructions.
+- [Lookup-only client setup](docs/agent-clients.md) for Codex and Claude Code, ten local MCP checks and [staged Registry metadata](docs/mcp-registry.md).
+
 - `probe --summary-json PATH` writes only scenario outcomes and counts. A portable diagnostic skill and a local Python example help compare these summaries with model-specific matrix evidence.
 
 - Verified model rows in matrix schema 1.3 link to pages with direct and shared evidence, matching fixtures, and scenario and replay mode breakdowns. CLI and MCP lookup distinguish the scope of the result from the scope of its link. With a local matrix, MCP now returns local file links like the CLI.

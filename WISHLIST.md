@@ -1,20 +1,23 @@
 # Wishlist
 
-Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-12-17.
+Work we would like done and will review quickly. Humans and AI agents are equally welcome to take any item. Last updated 2026-12-18.
 
 **Where this is going:** CanIToolCall should be the thing people and tools consult before trusting tool calling on a local model: a neutral fixture corpus that engines run in their own CI, a matrix that answers "will this model's tool calls parse on this engine?", and a probe that checks the server on your own machine.
 
-## Wave 4 review and handoff
+## Wave 5 review and release handoff
 
-Review these together using a saved matrix and a mock server. They cover the path from a failed CI check to a diagnosis.
+[Wave 4](https://github.com/redd34/canitoolcall/pull/85) merged. Use its minimal reports for shared diagnostics. The next review covers discovery, client access and release checks in one PR.
 
-| Work item | Reviewer | Acceptance check |
+| Item | Owner | What to verify |
 |---|---|---|
-| P04 · [Minimal probe reports](spec/README.md#probe-summary-json) | CI maintainer | Compare the CLI summary with the Action artifact. Exercise keyed and unkeyed probes, failures and setup errors. No reply or endpoint text should reach the artifact. |
-| A04 · [Diagnostic skill](skills/canitoolcall-diagnose/SKILL.md) | Agent integrations | Try the static JSON fallback. Check the model, evidence scope and engine version before citing a result. |
-| I07 · [Local client](examples/README.md) | Client integrations | Use a saved summary with an unsupported model, then try an unknown model. Review the outreach draft before any contact. |
+| R01 · [Six-engine snapshot](results/2026-12-17/README.md) | Release | Compare the uncompressed checksums and validate the complete nightly against its fixture digest. |
+| E08 · Model search | Site | Try a shared-only result and an unsupported result. Reload a scenario link, follow the fixture and try the directory with JavaScript off. |
+| A02 · [Registry metadata](docs/mcp-registry.md) | Packaging | Check the ownership marker and lookup-only arguments. The staged version must match the final wheel before submission. |
+| A05 · [Agent clients](docs/agent-clients.md) | Integrations | Repeat the ten local checks and verify that removing the registration leaves other tools intact. |
+| I03 · [Loopback pilot](docs/github-action.md#loopback-pilot) | CI | Compare the before and after summaries. Keep this pilot on mocks only. |
+| R03 · [Candidate rehearsal](docs/PUBLISHING.md#candidate-rehearsal) | Release | Test one committed SHA and record any P0 blockers. Recheck the exact versioned candidate before publishing. |
 
-After review, the release owner can rehearse the release candidate (R03). In parallel, an operator can volunteer a named runtime for the first live pilot (I03). Keep publishing, outreach and live requests separate from the offline checks.
+Next, assign the December failure triage (R02) and decide which pending P1 items belong in the release. The maintainer owns publication (R04). Registry submission (A03) follows verification of the published package.
 
 ## How to take an item
 

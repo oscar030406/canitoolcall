@@ -958,6 +958,55 @@ def test_render_site_writes_per_model_counts(tmp_path: Path, sample_fixtures_dir
     assert row["counts"]["pass"] == row["evidence"]["direct"]["pass"] == 1
 
 
+def _finder(html: str) -> dict:
+    return json.loads(html.split('id="finder-data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_finder_only_indexes_verified_evidence(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    other = _run(engine="sglang", cases=(_failing_case(),))  # mismatched corpus
+    out = tmp_path / "site"
+    runs = _write(tmp_path, [run, other])
+    index = render_site(runs, out, fixtures_dir=sample_fixtures_dir)
+    html = index.read_text(encoding="utf-8")
+    _assert_accessible(_parse(index))
+    assert (out / "assets" / "finder.js").is_file()
+    assert "<label>Model repository" in html and "<label>Engine and pin" in html and "<label>Scenario" in html
+    assert 'id="grid-h"' in html and 'class="directory"' in html
+    (entry,) = _finder(html)[fixture.reference_model]
+    assert (entry["engine"], entry["pin"], entry["date"]) == ("vllm", "0.30.0", "2026-09-25")
+    assert (
+        entry["scenarios"]["Parallel calls with reasoning"]
+        == entry["scenarios"][""]
+        == {
+            "basis": "direct",
+            "counts": {"fail": 1},
+            "example": {"id": SAMPLE_ID, "status": "fail", "anchor": anchor_for(SAMPLE_ID)},
+        }
+    )
+    assert (out / entry["page"]).is_file()
+    assert f'href="{entry["page"]}"' in html  # also navigable without JS
+    assert f'id="{anchor_for(SAMPLE_ID)}"' in (out / entry["cell"]).read_text(encoding="utf-8")
+
+    # A rebuild without a corpus must withdraw stale shortcuts and retain the family matrix.
+    html = render_site(runs, out, fixtures_dir=tmp_path / "absent").read_text(encoding="utf-8")
+    assert 'id="finder-data"' not in html and "finder.js" not in html
+    assert 'id="grid-h"' in html and "no verified model pages" in html
+
+
+def test_finder_ignores_synthetic_failures(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    run = replace(run, run=replace(run.run, synthetic_strategies=("token",)))
+    html = render_site(_write(tmp_path, [run]), tmp_path / "site", fixtures_dir=sample_fixtures_dir).read_text(
+        encoding="utf-8"
+    )
+    entry = _finder(html)[fixture.reference_model][0]
+    for scenario in entry["scenarios"].values():
+        assert scenario == {"counts": {"pass": 1}, "basis": "direct"}
+
+
 def test_model_destinations_follow_fixture_membership(tmp_path: Path) -> None:
     # A passing family includes a supported V3.1 entry and unsupported V3.2 entries.
     shared = "deepseek/vllm-v31-text-before-call"
@@ -981,7 +1030,13 @@ def test_model_destinations_follow_fixture_membership(tmp_path: Path) -> None:
     tags = {attrs["id"] for _, attrs in parsed.tags if "id" in attrs}
     family_links = {attrs["href"] for tag, attrs in parsed.tags if tag == "a"}
     sitemap = (out / "sitemap.xml").read_text(encoding="utf-8")
+    finder = _finder((out / "index.html").read_text(encoding="utf-8"))
     for model, row in cell["models"].items():
+        (entry,) = finder[model]
+        result = entry["scenarios"][""]
+        assert result["basis"] == row["evidence"]["basis"]
+        assert result["counts"] == {k: n for k, n in row["counts"].items() if n}
+        assert entry["page"] == row["page"]
         page = out / row["page"]
         assert "../../../" + row["page"] in family_links
         assert f"<loc>{base}{row['page']}</loc>" in sitemap

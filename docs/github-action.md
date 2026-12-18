@@ -99,3 +99,26 @@ uv run python scripts/probe_mock_server.py --port 8011 &
 uv run canitoolcall probe --base-url http://127.0.0.1:8011/v1 --model mock-model --summary-json report.json
 uv run python scripts/probe_summary.py report.json   # the Markdown the action writes to the job summary
 ```
+
+## Loopback pilot
+
+The mock pilot runs the Action shell steps twice against the same in-process test server on
+`127.0.0.1`. It uses the checkout CLI, model label `mock-model` and the Chat Completions API.
+The first response stream omits the tool-call index for `parallel-calls`. The second restores
+it. Only that field changes between the two server configurations.
+
+```sh
+uv run --offline pytest -q tests/probe/test_github_action.py -k loopback_pilot
+```
+
+| Mock configuration | Pass | Fail | Error | Skip | Exit |
+|---|---:|---:|---:|---:|---:|
+| Before, missing index | 26 | 1 | 0 | 0 | 1 |
+| After, index present | 27 | 0 | 0 | 0 | 0 |
+
+The test compares every outcome by scenario, mode and check. The only changed verdict is the
+streamed `parallel-calls` scenario. Both summaries must contain only the documented fields.
+The local harness substitutes the checkout for the package installer and inspects the files
+before upload. The [hosted self-test](../.github/workflows/action-selftest.yml) exercises the
+actual installer and upload. These results cover scripted replies only. They establish no
+model behavior or runtime upgrade outcome.
