@@ -112,6 +112,8 @@ include = [
     "/fixtures",
     "/tests",
     "/docs",
+    "/examples",
+    "/skills",
     "/scripts",
     "/harnesses",
     "/site/templates",

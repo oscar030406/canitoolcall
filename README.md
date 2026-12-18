@@ -142,17 +142,22 @@ canitoolcall probe --base-url http://localhost:8000/v1 --model M --api both
 
 Format markers (`<tool_call>`, `<|call|>`, `[TOOL_CALLS]`, …) in `content`, tool names or arguments fail the scenario. Inside `reasoning_content`, reasoning delimiters such as `<think>` or Harmony's `<|channel|>` still fail, because a correct reasoning parser always strips them. Tool-call markers such as `<tool_call>` there are only a warning, because models often draft their call while thinking. A result with warnings is shown as `pass*` and the warnings are listed under the table. Warnings do not change the exit code.
 
-**Keys and safety.** No API key is sent unless you set one: the key is read from `$CANITOOLCALL_API_KEY`, or from the variable you name with `--api-key-env` (pass `--api-key-env OPENAI_API_KEY` to use that one; it is never read by default, so an exported OpenAI key cannot leak to a third-party endpoint). The key is only sent in the `Authorization` header, only to `--base-url` (redirects are not followed), and is never logged. The probe refuses to send a key over plain `http://` to a host other than localhost unless you pass `--allow-insecure`. Add `--json report.json` to keep a machine-readable report. The exit code is `0` when everything passes, `1` on failures and `2` on usage errors or an unreachable endpoint.
+**Keys and safety.** No API key is sent unless you set one: the key is read from `$CANITOOLCALL_API_KEY`, or from the variable you name with `--api-key-env` (pass `--api-key-env OPENAI_API_KEY` to use that one; it is never read by default, so an exported OpenAI key cannot leak to a third-party endpoint). The key is only sent in the `Authorization` header, only to `--base-url` (redirects are not followed), and the CLI filters the configured key from reports. Keep detailed output private because transformed or partial echoes may escape filtering. The probe refuses to send a key over plain `http://` to a host other than localhost unless you pass `--allow-insecure`. The exit code is `0` when everything passes, `1` on failures and `2` on usage errors or an unreachable endpoint.
+
+**Share a result from this checkout.** Run the probe with `uv run canitoolcall probe` and add `--summary-json summary.json` to your usual server and model arguments. Use `--summary-json -` for a pipe. The [summary](spec/README.md#probe-summary-json) keeps scenario outcomes and counts. It omits the model, endpoint, replies, reasoning, arguments and diagnostic text. Review the results before sharing them. For local debugging, use `--json report.json` instead and keep that detailed file private.
+
+To interpret a failure offline, follow the [diagnostic skill](skills/canitoolcall-diagnose/SKILL.md) or run the [Python example](examples/README.md) with a saved matrix and summary. The skill can be copied as a folder into a compatible client's skills directory. Neither requires access to your inference server.
 
 **Hosted providers.** [`docs/probing-providers.md`](docs/probing-providers.md) has the base URL, model-name format and a command for OpenRouter, Groq, Together, Fireworks and DeepInfra. Those commands follow each provider's documentation and have not been run against a live account yet.
 
-**In GitHub Actions.** The repository is also a composite action that runs `probe` in CI, writes a results table to the job summary, uploads the JSON report as an artifact, and fails the job when a scenario fails. [`docs/github-action.md`](docs/github-action.md) lists the inputs and has a workflow that starts a server in the job:
+**In GitHub Actions.** The repository is also a composite action that runs `probe` in CI, writes a results table to the job summary, uploads a report and fails the job when a scenario fails. The Action in this checkout uploads only the summary, even with CLI 0.3.0. Older Action revisions can upload detailed reports. Check the revision you use or disable uploads with `artifact-name: ""`. [`docs/github-action.md`](docs/github-action.md) lists the inputs and has a workflow that starts a server in the job:
 
 ```yaml
       - uses: redd34/canitoolcall@v0   # see docs/github-action.md for tags and SHA pinning
         with:
           base-url: http://localhost:11434/v1
           model: qwen3:0.6b
+          artifact-name: ""  # disable uploads until you pin an Action revision with minimal summaries
 ```
 
 ### Replay the offline suite

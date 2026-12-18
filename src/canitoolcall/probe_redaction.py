@@ -1,6 +1,6 @@
 """Shared output filtering for the probe and the Action (including older CLI releases).
 
-Keep this module standalone and standard-library only. The Action runs it directly
+Keep this module and probe_summary standard-library only. The Action runs it directly
 to filter CLI diagnostics and JSON before writing logs, artifacts or summaries.
 """
 
@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -144,32 +145,59 @@ def redact_report(report: dict[str, Any], key: str) -> dict[str, Any]:
     return result
 
 
-def _run_action_probe(path: Path, command: list[str]) -> int:
-    """Filter the two streams independently, keeping the key out of command arguments."""
-    key = os.environ[os.environ.get("CTC_KEY_ENV") or "CANITOOLCALL_API_KEY"]
-    proc = subprocess.run(command, capture_output=True, check=False)
-    forms = key_forms(key)
-    for line in proc.stderr.decode("utf-8", errors="replace").splitlines():
-        print(_scrub(_omit_legacy_snippet(line), forms, key), file=sys.stderr)
+def _regular_destination(path: Path) -> bool:
+    # A checkout may contain symlinks even when the workflow supplied a plain relative name.
+    return (
+        path.parent.is_dir()
+        and not any(p.is_symlink() for p in (path, *path.parents))
+        and (not path.exists() or path.is_file())
+    )
 
+
+def _run_action_probe(path: Path, command: list[str]) -> int:
+    """Publish only validated scenario results, including when the CLI predates --summary-json."""
+    from canitoolcall.probe_summary import summary_report
+
+    if not _regular_destination(path):
+        print("json-report requires an existing directory and a regular file path without symlinks.", file=sys.stderr)
+        return 2
+    proc = subprocess.run(command, capture_output=True, check=False)
     if not proc.stdout.strip():
-        # Usage, installation and connectivity errors can prevent a report.
+        # Setup errors are useful. A completed probe's stderr, on the other hand,
+        # includes a human-readable table with arbitrary excerpts from replies.
+        key = os.environ.get(os.environ.get("CTC_KEY_ENV") or "CANITOOLCALL_API_KEY", "")
+        forms = key_forms(key)
+        for line in proc.stderr.decode("utf-8", errors="replace").splitlines():
+            if line.startswith("canitoolcall probe  "):
+                # The CLI can fail while serializing JSON after printing the table.
+                print("Probe stopped before writing a JSON report.", file=sys.stderr)
+                break
+            print(_scrub(_omit_legacy_snippet(line), forms, key), file=sys.stderr)
         if not proc.stderr.strip():
             print("Probe produced no report or diagnostic.", file=sys.stderr)
         return 2
     try:
-        report = json.loads(proc.stdout)
-        for row in report["outcomes"]:
-            if isinstance(row.get("detail"), str):
-                row["detail"] = _omit_legacy_snippet(row["detail"])
-        report = redact_report(report, key)
-        path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        report = summary_report(json.loads(proc.stdout))
+        counts = report["summary"]
+        expected = 1 if counts["fail"] or counts["error"] else 0
+        if proc.returncode != expected:
+            raise ValueError("Inconsistent probe exit code")
+        if not _regular_destination(path):
+            raise ValueError("Invalid report destination")
+        # A failed probe or write must never publish a stale or partial report.
+        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+            staged = Path(directory) / "summary.json"
+            staged.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            staged.replace(path)
+    except (ValueError, RecursionError, OSError):
         # Never quote an invalid report or a potentially sensitive exception.
-        print("Could not produce a sanitized probe report.", file=sys.stderr)
+        print("Could not produce a validated probe summary. Check the CLI version and report path.", file=sys.stderr)
         return 2
+    print("summary-ready")
     return proc.returncode
 
 
 if __name__ == "__main__":
+    # Use the Action checkout even when uvx installs an older CLI.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.exit(_run_action_probe(Path(sys.argv[1]), sys.argv[2:]))

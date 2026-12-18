@@ -125,12 +125,19 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--no-stream", action="store_true", help="skip the streaming variants")
     pr.add_argument("--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)")
     pr.add_argument("--concurrency", type=_positive_int, default=4, help="parallel requests (default 4)")
-    pr.add_argument(
+    output = pr.add_mutually_exclusive_group()
+    output.add_argument(
         "--json",
         type=Path,
         default=None,
         metavar="PATH",
-        help="also write the report as JSON ('-' writes JSON to stdout and the table to stderr)",
+        help="also write detailed local JSON including replies ('-' writes JSON to stdout and the table to stderr)",
+    )
+    output.add_argument(
+        "--summary-json",
+        type=Path,
+        metavar="PATH",
+        help="write only scenario outcomes and counts for sharing ('-' writes JSON to stdout)",
     )
 
     lk = sub.add_parser("lookup", help="does family X parse on engine Y? (reads the published matrix.json)")
@@ -323,14 +330,31 @@ def cmd_probe(args: argparse.Namespace) -> int:
         concurrency=args.concurrency,
         apis=("chat", "responses") if args.api == "both" else (args.api,),
     )
-    to_stdout = args.json is not None and str(args.json) == "-"
-    print(report.render_text(), file=sys.stderr if to_stdout else sys.stdout)
-    if args.json is not None:
-        blob = json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n"
+    destination = args.summary_json or args.json
+    to_stdout = str(destination) == "-"
+    data = report.to_dict() if destination is not None else {}
+    if args.summary_json is not None:
+        from canitoolcall.probe_summary import summary_report
+
+        try:
+            data = summary_report(data)
+        except ValueError as e:
+            print(f"canitoolcall probe: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        text = "summary: " + ", ".join(f"{n} {status}" for status, n in data["summary"].items())
+    else:
+        text = report.render_text()
+    print(text, file=sys.stderr if to_stdout else sys.stdout)
+    if destination is not None:
+        blob = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
         if to_stdout:
             sys.stdout.write(blob)
         else:
-            args.json.write_text(blob, encoding="utf-8")
+            try:
+                destination.write_text(blob, encoding="utf-8")
+            except OSError:
+                print("canitoolcall probe: cannot write JSON report. Check the path and permissions.", file=sys.stderr)
+                return EXIT_ERROR
     return EXIT_FAILURES if any(o.status in ("fail", "error") for o in report.outcomes) else EXIT_OK
 
 

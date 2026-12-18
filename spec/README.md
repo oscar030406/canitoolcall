@@ -262,3 +262,31 @@ Every file has exactly the fields `schemaVersion` (`1`), `label`, `message` and 
 - Engine: `label` is the engine name; `message` is `<P>/<N> families pass` over supported families, or `unsupported`.
 - `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey.
 - Only the newest version of each engine (latest `run_at`, as in `cells`) has badges; the URL does not contain the version.
+
+## Probe summary JSON
+
+`probe --summary-json PATH` and this checkout's Action produce the same JSON object.
+Use `-` as the CLI path to write JSON to stdout and counts to stderr.
+The summary has its own version, separate from the matrix and fixture schemas.
+
+| Field | Contract |
+|---|---|
+| `schema_version` | String `"1.0"`. |
+| `summary` | Integer counts for `pass`, `fail`, `error` and `skip`, including zeros. Count every outcome once. |
+| `outcomes` | Nonempty array. Each row has only the five fields below. |
+
+Each row identifies a built-in `scenario_id`, an `api` (`chat` or `responses`), a boolean
+`stream`, a `check` and a `status` from the four count keys. The first four fields
+together are unique. For the current scenario list and validation, see
+[`summary_report`](../src/canitoolcall/probe_summary.py).
+
+A `scenario` row judges one request. A `stream_equals_nonstream` row has `stream: true`
+and compares the structure of the two replies. It adds one check without sending
+another request. A structural match can pass when a value is wrong. Request errors
+count as `error` and skip the comparison. Warnings do not change counts. The Action
+can run an older CLI, so confirm its version before comparing runs.
+
+The summary omits model and endpoint identity, timing, warnings, raw responses,
+reasoning, tool arguments and error messages. Confirm the model and engine pin
+separately. For local diagnosis, `probe --json PATH` produces a detailed report
+that may contain sensitive data. Choose one output mode per invocation.
