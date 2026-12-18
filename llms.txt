@@ -12,6 +12,7 @@ Use it to answer "will this model's tool calls parse correctly on this engine?",
 - Matrix (every model family x engine): https://redd34.github.io/canitoolcall/
 - Verify an upstream parser fix PR: `uv run python scripts/verify_upstream_pr.py --engine sglang --pr <N> --family <slug>`
 - Diagnose a failure offline with the [read-only skill](https://github.com/redd34/canitoolcall/tree/main/skills/canitoolcall-diagnose) or [Python example](https://github.com/redd34/canitoolcall/tree/main/examples). The checkout CLI offers `probe --summary-json summary.json`. Keep detailed `--json` probe reports private.
+- For offline agent use from a checkout, follow the [Codex and Claude Code setup](https://github.com/redd34/canitoolcall/blob/main/docs/agent-clients.md). Use `mcp --lookup-only --matrix /absolute/path/to/matrix.json` to omit the probe tool. The 0.3.0 release lacks this flag.
 
 ## Docs
 - [README](https://github.com/redd34/canitoolcall/blob/main/README.md): what it checks, results, FAQ

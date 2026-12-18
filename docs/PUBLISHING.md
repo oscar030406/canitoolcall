@@ -85,3 +85,23 @@ must fail before rendering, leaving the previous build in `$out` untouched.
 
 - [ ] Announce the matrix to engine maintainers, and offer the pytest plugin for their CI (see the README).
 - [ ] Before filing any upstream issue, turn the untriaged candidates in `docs/DESIGN.md` §6 into fixtures and verify them.
+
+## Candidate rehearsal
+
+Run `bash scripts/check_candidate.sh` from a checkout with the intended changes committed.
+It exports the current Git commit into a temporary directory, runs the local suite including
+the [loopback Action pilot](github-action.md#loopback-pilot), checks the December snapshot,
+builds the packages, and runs Twine's strict check. It tests a core wheel installation outside
+the checkout before installing the MCP extra. The November case must fall back to family
+evidence. The December case must pass the [ten stdio checks](agent-clients.md#ten-checks).
+Use `UV_OFFLINE=1` when dependencies and Twine are cached. No publication step runs.
+
+Record the printed SHA, package version, test counts, skips and CI links in the release review.
+The snapshot-specific assertions assume the December fixture digest. If it changes, refresh
+the reference data and review the expected cases before using this rehearsal for another release.
+
+For 0.4, hold publication until all P0 checks pass on the same versioned commit. Confirm the
+CLI version and Action default agree. Record any deferred triage, operator testing or client
+evaluation explicitly. If distributing through the Registry, run its [metadata and wheel
+check](mcp-registry.md) against the proposed version. A successful rehearsal of a development
+checkout carrying the previous version cannot qualify the 0.4 release.

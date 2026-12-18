@@ -2,15 +2,9 @@
 {% from "_macros.html" import badge, counts_line, legend %}
 {% block main %}
 <h1>Tool-call parser conformance matrix</h1>
-<p class="lede">Each cell shows how one inference engine's own tool-call and reasoning parsers handle one model
-family's recorded outputs, parsed once without streaming and once per token-chunking strategy. Pass rates are
-strict; whitespace-only differences, and malformed output whose recovered text differs between streaming and
-non-streaming, are counted separately as soft passes.
-{% if latest %}Latest run: <time datetime="{{ latest }}">{{ latest|date }}</time>.{% endif %}</p>
-<p class="lede"><strong>This is not a ranking.</strong> Engines support different subsets of the fixtures (a cell
-marked <em>unsupported</em> has no scored replay for that family), and some fails come from a deliberate
-policy, such as output cut off by <code>max_tokens</code>, rather than a mis-parse. Select a cell for model evidence, failing fixtures,
-expected parses and replay commands.</p>
+<p class="lede">Explore offline replays of recorded tool calls and reasoning.
+{% if latest %}Latest run · <time datetime="{{ latest }}">{{ latest|date }}</time> · <a href="#grid-h">Jump to family grid</a>{% endif %}</p>
+{% include "_finder.html" %}
 
 {% if not matrix.runs %}
 <section class="empty" aria-labelledby="empty-h">
@@ -19,6 +13,9 @@ expected parses and replay commands.</p>
   <code>canitoolcall matrix</code>. This site never shows data that did not come from a real run.</p>
 </section>
 {% else %}
+<p class="lede"><strong>This is not a ranking.</strong> Engines cover different subsets of fixtures.
+A failure can reflect a deliberate policy, such as how to handle output cut off by <code>max_tokens</code>.
+Select a cell for fixture evidence, expected parses and replay commands.</p>
 {{ legend() }}
 
 <section aria-labelledby="grid-h">

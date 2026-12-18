@@ -14,7 +14,7 @@ _MODES: tuple[str, ...] = ("Non-streaming", "Realistic streaming", "Cross-mode")
 _STRESS = "Synthetic stress"
 
 
-def _scenario(fixture: Fixture) -> str:
+def scenario_label(fixture: Fixture) -> str:
     # Some broken outputs have a required parse, e.g. a complete call before
     # a second, truncated one. Don't lump those in with ordinary single calls.
     if fixture.truncated:
@@ -56,7 +56,7 @@ def model_breakdown(
     """Count each matching fixture once per mode where at least one check applied."""
     scenarios: dict[str, Scenario] = defaultdict(Scenario)
     for case in cases:
-        row = scenarios[_scenario(fixtures[case.fixture_id])]
+        row = scenarios[scenario_label(fixtures[case.fixture_id])]
         row.fixtures += 1
         if case.status is Status.UNSUPPORTED:
             continue
