@@ -33,6 +33,10 @@ For details, rerun the probe locally with `--json private-report.json` and keep 
 
 Give each step a distinct `json-report` and `artifact-name`, for example `probe-qwen3.json` and `probe-qwen3`. A new validated summary replaces the previous file atomically. The Action reserves `--json` and `--summary-json` and rejects both in `args`.
 
+## Version tags
+
+`@v0` is a moving tag. A maintainer moves it to each new release after that release is on PyPI (see [the release procedure](PUBLISHING.md#6-update-the-github-action)). `@v0` users get the new Action, including its default `version`, at that moment. Release tags such as `@v0.3.0` are not moved. A full commit SHA is the strictest pin.
+
 ## Keys
 
 The action never takes a key as an input. Put the key in a secret, expose it to the step under a variable name, and pass that name:

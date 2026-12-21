@@ -1,6 +1,8 @@
 # Release checklist: canitoolcall v0.1.0
 
-Nothing in this repository has been pushed, published or posted. Every step below is for a human maintainer to do by hand, in order. `docs/PUBLISHING.md` has the background for sections 1 to 4; this file is the one to follow.
+> **Historical: don't follow this for a new release.** Sections 1 to 6 and 8 are the hand-off for the first release, v0.1.0, written on 2026-09-26 and kept as a record. The current procedure is [`docs/PUBLISHING.md`](docs/PUBLISHING.md). Section 7, the draft upstream bug reports, is still kept up to date (its SGLang drafts were re-checked against 1.0.0 on 2026-12-15).
+
+As written at hand-off: nothing in this repository has been pushed, published or posted. Every step below is for a human maintainer to do by hand, in order. `docs/PUBLISHING.md` had the background for sections 1 to 4.
 
 **State at hand-off (2026-09-26):**
 - All work is on the local branch `integrate/v0.1`. `main` still holds only the skeleton commit `0c80b52`.
