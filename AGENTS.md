@@ -40,7 +40,7 @@ Run `uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json` witho
 
 ## Ask the matrix over MCP
 
-For lookup without a probe tool, use this checkout's [read-only client setup](docs/agent-clients.md) with a local matrix. The published 0.3.0 CLI lacks `--lookup-only`.
+For lookup without a probe tool, use this checkout's [read-only client setup](docs/agent-clients.md) with a local matrix. `--lookup-only` needs 0.4.0 or later.
 
 `pip install 'canitoolcall[mcp]'` adds a stdio MCP server: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp [--matrix PATH_OR_URL] [--allow-base-url URL] [--allow-api-key-env VAR=URL]`. Tools: `lookup`, `list_families`, `list_engines`, `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`; generic clients use `{"mcpServers": {"canitoolcall": {"command": "uvx", "args": ["--from", "canitoolcall[mcp]", "canitoolcall", "mcp"]}}}`. `probe` sends requests, but only to loopback unless the operator allowed more at startup with `--allow-base-url`, and it sends an API key only if the operator bound a variable to that exact URL with `--allow-api-key-env VAR=URL`; refusals are generic by design. Its `api` argument is `chat` (default), `responses` or `both`, like the CLI's `--api`. Use it only for a server the person you work for named. See [MCP setup and safety](README.md#mcp-setup).
 

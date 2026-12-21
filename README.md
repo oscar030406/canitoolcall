@@ -177,7 +177,7 @@ To interpret a failure offline, follow the [diagnostic skill](skills/canitoolcal
 
 **Hosted providers.** [`docs/probing-providers.md`](docs/probing-providers.md) has the base URL, model-name format and a command for OpenRouter, Groq, Together, Fireworks and DeepInfra. Those commands follow each provider's documentation and have not been run against a live account yet.
 
-**In GitHub Actions.** The repository is also a composite action that runs `probe` in CI, writes a results table to the job summary, uploads a report and fails the job when a scenario fails. The Action in this checkout uploads only the summary, even with CLI 0.3.0. Older Action revisions can upload detailed reports. Check the revision you use or disable uploads with `artifact-name: ""`. [`docs/github-action.md`](docs/github-action.md) lists the inputs and has a workflow that starts a server in the job:
+**In GitHub Actions.** The repository is also a composite action that runs `probe` in CI, writes a results table to the job summary, uploads a report and fails the job when a scenario fails. Since 0.4.0 the Action uploads only the summary, whichever CLI version it runs. Older Action revisions (`@v0.3.0`) can upload detailed reports. Check the revision you use or disable uploads with `artifact-name: ""`. [`docs/github-action.md`](docs/github-action.md) lists the inputs and has a workflow that starts a server in the job:
 
 ```yaml
       - uses: redd34/canitoolcall@v0   # see docs/github-action.md for tags and SHA pinning
@@ -358,7 +358,7 @@ If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with
 
 <a id="mcp-setup"></a>
 
-**Can my agent ask this over MCP?** Yes. For read-only access from a checkout, follow [agent client setup](docs/agent-clients.md). The [MCP Registry manifest](docs/mcp-registry.md) targets 0.4.0 and is staged for review. The released 0.3.0 CLI lacks `--lookup-only`.
+**Can my agent ask this over MCP?** Yes. For read-only access from a checkout, follow [agent client setup](docs/agent-clients.md). The [MCP Registry manifest](docs/mcp-registry.md) targets 0.4.0 and is staged for review. `--lookup-only` needs 0.4.0 or later.
 
 **Full server.** `pip install 'canitoolcall[mcp]'` adds `canitoolcall mcp`, a stdio [MCP](https://modelcontextprotocol.io) server with four tools: `lookup` (same answer as `canitoolcall lookup --json`), `list_families`, `list_engines` and `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`. Other clients (generic `mcpServers` JSON):
 
