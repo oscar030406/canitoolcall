@@ -189,6 +189,10 @@ def test_module_does_not_import_sglang() -> None:
         ("llama", "meta-llama/Llama-3.1-8B-Instruct", "llama3", None),
         ("mistral", "mistralai/Mistral-Small-3.2-24B-Instruct-2506", "mistral", None),
         ("mistral", "mistralai/Magistral-Small-2509", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-14B-Reasoning-2512", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-3B-Reasoning-2512", "mistral", "mistral"),
+        ("mistral", "mistralai/Ministral-3-14B-Instruct-2512", "mistral", None),
+        ("mistral", "mistralai/Devstral-Small-2-24B-Instruct-2512", "mistral", None),
         ("gemma4", "google/gemma-4-31B-it", "gemma4", "gemma4"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "qwen3_coder", "nemotron_3"),
         ("nemotron", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16", "qwen3_coder", "nemotron_3"),
@@ -689,6 +693,20 @@ def test_engine_kimi_k3_streams_on_its_own_wire(worker: Worker) -> None:
         assert _calls(r["streams"][sid]) == expected, sid
     fx, fam = _corpus_fixture("qwen3-hermes/single-call-thinking")
     assert worker.replay(fx, fam)["parser_config"]["chat_wire"] == "_OpenAIChatWire"
+
+
+@pytest.mark.engine("sglang")
+def test_engine_ministral3_reasoning_separates_think_block(worker: Worker) -> None:
+    """Ministral-3-*-Reasoning gets --reasoning-parser mistral, so [THINK]…[/THINK] is reasoning, not content."""
+    fx, fam = _corpus_fixture("mistral/llamacpp-ministral3-reasoning-call")
+    r = worker.replay(fx, fam)
+    cfg = r["parser_config"]
+    assert (cfg["reasoning_parser"], cfg["reasoning_detector"]) == ("mistral", "MistralDetector")
+    expected = _expected_calls(fx)
+    for parse in (r["nonstream"], *r["streams"].values()):
+        assert parse["reasoning_content"] == fx["expected"]["reasoning_content"]
+        assert not parse["content"]
+        assert _calls(parse) == expected
 
 
 def _corpus() -> list[Any]:
