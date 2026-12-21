@@ -2,7 +2,7 @@
 
 The [composite Action](../action.yml) runs [`canitoolcall probe`](../README.md#probe-a-live-server) against an OpenAI-compatible server your job starts or can reach. It installs uv with a pinned `astral-sh/setup-uv` revision, then runs the selected CLI with `uvx`. For offline parser tests, see the [pytest plugin](../README.md#for-engine-maintainers-vendor-the-fixtures).
 
-> **Check your Action revision.** This checkout publishes only a [probe summary](../spec/README.md#probe-summary-json), even with CLI 0.3.0. The older Action at `@v0.3.0` can upload detailed reports. The moving `@v0` tag follows releases. Pin a reviewed Action commit with `uses: redd34/canitoolcall@<40-character SHA>` to select its behavior. The `version` and `package` inputs select the CLI only.
+> **Check your Action revision.** Since 0.4.0 the Action publishes only a [probe summary](../spec/README.md#probe-summary-json), whichever CLI version it runs. The older Action at `@v0.3.0` can upload detailed reports. The moving `@v0` tag follows releases. Pin a reviewed Action commit with `uses: redd34/canitoolcall@<40-character SHA>` to select its behavior. The `version` and `package` inputs select the CLI only.
 
 ## What the Action publishes
 
@@ -26,7 +26,7 @@ For details, rerun the probe locally with `--json private-report.json` and keep 
 | `model` | (required) | model name sent in each request |
 | `api-key-env` | `""` | the **name** of the environment variable that holds the API key, never the key. Set the variable from a secret in the step's `env:`. Empty uses canitoolcall's default, `CANITOOLCALL_API_KEY`; an unset variable means no key is sent. |
 | `args` | `""` | extra `probe` arguments, split on whitespace with no shell quoting, e.g. `--no-stream --timeout 120` |
-| `version` | the current release (`0.3.0`) | canitoolcall release installed from PyPI |
+| `version` | the current release (`0.4.0`) | canitoolcall release installed from PyPI |
 | `package` | `""` | install this instead of `canitoolcall==<version>` (passed to `uvx --from`), e.g. a checkout path or a git URL |
 | `json-report` | `canitoolcall-probe.json` | Relative path for the summary in an existing directory. Each component must start with an ASCII letter, digit or underscore. Remaining characters can also include dots and hyphens. Use a `.json` suffix. No symlinks or glob patterns. |
 | `artifact-name` | `canitoolcall-probe` | Name of the uploaded summary artifact. An empty string skips upload. |
