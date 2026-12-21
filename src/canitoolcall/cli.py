@@ -124,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pr.add_argument(
         "--api",
-        choices=("chat", "responses", "both"),
+        choices=("chat", "responses", "both"),  # probe.API_MODES (imported lazily)
         default="chat",
         help="API to probe: /chat/completions (default), /responses (OpenAI Responses API), or both",
     )
@@ -324,7 +324,14 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_probe(args: argparse.Namespace) -> int:
     import os
 
-    from canitoolcall.probe import ProbeRequestError, check_reachable, insecure_key_transport, probe, safe_url
+    from canitoolcall.probe import (
+        API_MODES,
+        ProbeRequestError,
+        check_reachable,
+        insecure_key_transport,
+        probe,
+        safe_url,
+    )
 
     api_key = os.environ.get(args.api_key_env) or None
     if api_key and insecure_key_transport(args.base_url) and not args.allow_insecure:
@@ -346,7 +353,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         stream_modes=(False,) if args.no_stream else (False, True),
         timeout_s=args.timeout,
         concurrency=args.concurrency,
-        apis=("chat", "responses") if args.api == "both" else (args.api,),
+        apis=API_MODES[args.api],
     )
     destination = args.summary_json or args.json
     to_stdout = str(destination) == "-"

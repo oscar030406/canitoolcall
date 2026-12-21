@@ -63,6 +63,12 @@ ProbeStatus = Literal["pass", "fail", "error", "skip"]
 Api = Literal["chat", "responses"]
 API_PATHS: Mapping[Api, str] = {"chat": "/chat/completions", "responses": "/responses"}
 """The endpoint each API is sent to, relative to ``--base-url``."""
+API_MODES: Mapping[str, tuple[Api, ...]] = {
+    "chat": ("chat",),
+    "responses": ("responses",),
+    "both": ("chat", "responses"),
+}
+"""``--api`` (CLI) and ``api`` (MCP probe tool) values and the APIs each one probes, in report order."""
 
 SCENARIO_CHECK = "scenario"
 """``ProbeOutcome.check`` for a single request judged against its scenario."""
@@ -952,9 +958,13 @@ class ResponseLimits:
     """Bytes of an HTTP error body kept in the error message."""
     ends_at: float | None = None
     """``time.monotonic()`` time after which no request may still run (an overall cap on a whole probe)."""
+    cancelled: threading.Event | None = None
+    """Once set, no new request starts (requests already running still end by their deadline)."""
 
     def for_request(self) -> ResponseLimits:
         """These limits for a request starting now: ``deadline_s`` shortened to the time left before ``ends_at``."""
+        if self.cancelled is not None and self.cancelled.is_set():
+            raise ProbeRequestError("probe call was cancelled")
         if self.ends_at is None:
             return self
         left = self.ends_at - time.monotonic()
