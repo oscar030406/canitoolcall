@@ -393,7 +393,9 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
         page_scope describes the linked page, which can be broader on older matrices.
         unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
-        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason."""
+        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
+        report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may
+        review and submit it."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)

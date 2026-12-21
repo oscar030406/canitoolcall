@@ -24,6 +24,7 @@ from canitoolcall.adapters import engine_name
 from canitoolcall.matrix import (
     ATTEMPT_OUTCOMES,
     STALE_AFTER_HOURS,
+    STATUS_LABELS,
     _date,
     _evidence_basis,
     _natural_key,
@@ -33,6 +34,7 @@ from canitoolcall.matrix import (
     freshness_status,
     newest_test_times,
 )
+from canitoolcall.mismatch import issue_url, pin
 from canitoolcall.results import REASON_CODES, Status
 
 DEFAULT_SITE = "https://redd34.github.io/canitoolcall/"
@@ -474,6 +476,7 @@ def lookup(
     by_engine: dict[str, list[Mapping[str, Any]]] = {}
     for c in cells:
         by_engine.setdefault(str(c["engine"]), []).append(c)
+    commits = {(str(e["name"]), str(e.get("version"))): e.get("commit") for e in data["engines"]}
     rows = []
     for name in sorted(by_engine):
         c = newest_cell(by_engine[name])
@@ -481,6 +484,8 @@ def lookup(
         r = model_row(c, model)
         page = r.get("page") if r else None
         evidence = r.get("evidence") if r else None
+        url = clean(urljoin(base_url, page or c["page"]))
+        commit = commits.get((str(c["engine"]), str(c["engine_version"])))
         rows.append(
             {
                 "engine": clean(c["engine"]),
@@ -501,7 +506,18 @@ def lookup(
                     "shared": {clean(k): v for k, v in evidence["shared"].items()},
                 },
                 "page_scope": "model" if page else "family",
-                "url": clean(urljoin(base_url, page or c["page"])),
+                "url": url,
+                # Only public facts; a local or private matrix location never goes into the draft.
+                "report_url": issue_url(
+                    family=clean(family),
+                    model=None if model is None else clean(model),
+                    engine=clean(c["engine"]),
+                    pin=clean(pin(c["engine_version"], None if commit is None else str(commit))),
+                    run_date=_date(clean(c["run_at"])),
+                    status=STATUS_LABELS[(r or c)["status"]],
+                    scope="family" if r is None else f"model, {evidence['basis']} evidence" if evidence else "model",
+                    page=url if url.startswith(DEFAULT_SITE) else None,
+                ),
                 "freshness": freshness.get(clean(c["engine"])),
             }
         )
