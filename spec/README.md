@@ -280,6 +280,8 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 
+At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. When the engine was given as an alias such as `llama.cpp` or `mlx-lm`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers (see the [README](../README.md#faq)).
+
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
 
 ### Unsupported reasons (1.4)
