@@ -21,7 +21,7 @@ These notes are the reference for writing fixtures. Every rendered example in th
 | [`nemotron`](nemotron.md) | NVIDIA Nemotron 3 and 3.5 (added 2026-11-19) | Nemotron-3-Nano-4B, 3-Nano-30B-A3B, 3-Super-120B-A12B, 3.5-Lightning-30B-A3B, 3-Ultra-550B-A55B | the `qwen3-xml` call block (`<tool_call>\n<function=NAME>\n<parameter=K>\nV\n</parameter>…`) + `<think>` pre-filled; before a call it closes with `\n</think>\n` (3) or `</think>\n` (3.5), before an answer with `\n</think>\n` (3) or a bare `</think>` (3.5) |
 | [`seed-oss`](seed-oss.md) | ByteDance Seed-OSS (added 2026-11) | Seed-OSS-36B-Instruct | `<seed:tool_call>\n<function=NAME>\n<parameter=K>V</parameter>…` + `<seed:think>`; non-string values are Python `str()` |
 
-Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (proposed, [#36](https://github.com/redd34/canitoolcall/issues/36)).
+Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (accepted, [#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ### How currency was checked
 The HF API was queried by author on 2026-09-25, sorted by downloads and by creation date:
