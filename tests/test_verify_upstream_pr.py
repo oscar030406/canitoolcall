@@ -2,20 +2,54 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
 import json
+import signal
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol
 
 import pytest
 
 BASE = "a" * 40
 HEAD = "b" * 40
-FILES = ["python/sglang/detector.py", "python/sglang/added.py"]
+PREFIX = "python/sglang/"
+# A synthetic PR touching every overlay case: modified, added, removed and renamed.
+ENTRIES = [
+    {"filename": "python/sglang/detector.py", "status": "modified"},
+    {"filename": "python/sglang/added.py", "status": "added"},
+    {"filename": "python/sglang/removed.py", "status": "removed"},
+    {"filename": "python/sglang/new_name.py", "status": "renamed", "previous_filename": "python/sglang/old_name.py"},
+    {"filename": "README.md", "status": "modified"},  # outside the package: ignored
+]
+# path -> (exists at base, exists at head), in report order
+PLAN = {
+    "python/sglang/detector.py": (True, True),
+    "python/sglang/added.py": (False, True),
+    "python/sglang/removed.py": (True, False),
+    "python/sglang/old_name.py": (True, False),
+    "python/sglang/new_name.py": (False, True),
+}
+FILES = list(PLAN)
+
+
+def pr_file(path: str, ref: str) -> bytes:
+    return f"# {ref}: {path}\n".encode()
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def record_line(site: Path, path: Path) -> str:
+    digest = base64.urlsafe_b64encode(hashlib.sha256(path.read_bytes()).digest()).rstrip(b"=").decode()
+    return f"{path.relative_to(site).as_posix()},sha256={digest},{path.stat().st_size}\n"
 
 
 @dataclass(frozen=True)
@@ -42,7 +76,18 @@ class Invocation:
     replayed: tuple[str, ...]
 
 
-RunVerifier = Callable[[ReplayOutput, ReplayOutput], Invocation]
+GOOD = cases(("fam/a", "pass"), ("fam/b", "pass"))
+
+
+class RunVerifier(Protocol):
+    def __call__(
+        self,
+        before: ReplayOutput = GOOD,
+        after: ReplayOutput = GOOD,
+        *,
+        during: Callable[[str], None] | None = None,
+        installed_unchanged: bool = True,
+    ) -> Invocation: ...
 
 
 @pytest.fixture
@@ -56,50 +101,80 @@ def verifier() -> ModuleType:
 
 
 @pytest.fixture
+def installed(tmp_path: Path) -> Path:
+    """An unpacked-wheel layout like scripts/engines/sglang.sh makes: package plus dist-info with RECORD hashes."""
+    site = tmp_path / "site"
+    root = site / "sglang"
+    root.mkdir(parents=True)
+    (root / "__init__.py").write_bytes(b"")
+    (root / "detector.py").write_bytes(b"# pinned parser\n\xff")
+    (root / "removed.py").write_bytes(b"# pinned, deleted by the PR\n")
+    (root / "old_name.py").write_bytes(b"# pinned, renamed by the PR\n")
+    (root / "unrelated.py").write_bytes(b"# do not touch\n")
+    (root / "__pycache__").mkdir()
+    (root / "__pycache__" / "detector.cpython-312.pyc").write_bytes(b"stale bytecode")
+    info = site / "sglang-1.0.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: sglang\nVersion: 1.0.0\n")
+    lines = [record_line(site, p) for p in sorted(root.glob("*.py"))]
+    (info / "RECORD").write_text("".join(lines) + "sglang-1.0.0.dist-info/RECORD,,\n")
+    return root
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture
 def run_verifier(
     verifier: ModuleType,
+    installed: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> RunVerifier:
-    root = tmp_path / "engine"
-    root.mkdir()
-    original = b"# pinned parser\n\xff"
-    (root / "detector.py").write_bytes(original)
-    (root / "unrelated.py").write_bytes(b"# do not touch\n")
-    pinned = {p.name: p.read_bytes() for p in root.iterdir()}
+    root = installed
     report = tmp_path / "comparison.json"
+    temp = tmp_path / "temp"
+    temp.mkdir()
 
     def gh_json(*args: str) -> object:
         if args == ("repos/sgl-project/sglang/pulls/1",):
             return {"base": {"sha": BASE}, "head": {"sha": HEAD}}
         assert args == ("repos/sgl-project/sglang/pulls/1/files", "--paginate")
-        return [{"filename": name, "status": "modified" if i == 0 else "added"} for i, name in enumerate(FILES)]
+        return ENTRIES
 
-    def gh_raw(repo: str, path: str, ref: str) -> bytes | None:
-        assert repo == "sgl-project/sglang" and path in FILES and ref in (BASE, HEAD)
-        if path == FILES[1] and ref == BASE:
-            return None
-        return f"# {ref}: {path}\n".encode()
+    def gh_raw(repo: str, path: str, ref: str) -> bytes:
+        assert repo == "sgl-project/sglang" and ref in (BASE, HEAD)
+        # Never asked for a file at a side where the PR says it does not exist.
+        assert PLAN[path][ref == HEAD], (path, ref)
+        return pr_file(path, ref)
 
-    def package_root(engine: str, package: str) -> Path:
+    def package_root(engine: str, package: str, overlay: Path | None = None) -> Path:
         assert (engine, package) == ("sglang", "sglang")
-        return root
+        return root if overlay is None else overlay / "sglang"
 
     monkeypatch.setattr(verifier, "expected_ids", lambda *_: {"fam/a", "fam/b"})
     monkeypatch.setattr(verifier, "gh_json", gh_json)
     monkeypatch.setattr(verifier, "gh_raw", gh_raw)
     monkeypatch.setattr(verifier, "package_root", package_root)
-    # Keep real tempfile allocation and real backup/restore I/O inside pytest's sandbox.
-    monkeypatch.setattr(verifier.tempfile, "tempdir", str(tmp_path))
+    # Keep real tempfile allocation and real overlay I/O inside pytest's sandbox.
+    monkeypatch.setattr(verifier.tempfile, "tempdir", str(temp))
     monkeypatch.setattr(
         sys,
         "argv",
         ["verify", "--engine", "sglang", "--pr", "1", "--family", "fam", "--json", str(report)],
     )
 
-    def invoke(before: ReplayOutput, after: ReplayOutput) -> Invocation:
+    def invoke(
+        before: ReplayOutput = GOOD,
+        after: ReplayOutput = GOOD,
+        *,
+        during: Callable[[str], None] | None = None,
+        installed_unchanged: bool = True,
+    ) -> Invocation:
         replayed: list[str] = []
+        pinned = tree(root)
 
         def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             assert cmd[:5] == ["uv", "run", "-q", "canitoolcall", "run"]
@@ -110,14 +185,24 @@ def run_verifier(
             out = Path(cmd[cmd.index("--out") + 1])
             side = ("base", "head")[len(replayed)]
             assert out.name == side
+            envs = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--env"]
+            assert envs[-1].startswith("PYTHONPATH=")
+            overlay = Path(envs[-1].partition("=")[2]) / "sglang"
             ref = BASE if side == "base" else HEAD
-            assert (root / "detector.py").read_bytes() == gh_raw("sgl-project/sglang", FILES[0], ref)
-            if side == "base":
-                assert not (root / "added.py").exists()
-            else:
-                assert (root / "added.py").read_bytes() == gh_raw("sgl-project/sglang", FILES[1], ref)
-            assert (root / "unrelated.py").read_bytes() == pinned["unrelated.py"]
+            # The overlay is a full copy of the pinned package with the PR's side applied...
+            expected = {k: v for k, v in pinned.items() if not k.startswith("__pycache__/")}
+            for path, sides in PLAN.items():
+                name = path[len(PREFIX) :]
+                if sides[side == "head"]:
+                    expected[name] = pr_file(path, ref)
+                else:
+                    expected.pop(name, None)
+            assert tree(overlay) == expected
+            # ...and the installed engine is untouched while the replay runs.
+            assert tree(root) == pinned
             replayed.append(side)
+            if during is not None:
+                during(side)
             output = before if side == "base" else after
             for i, payload in enumerate(output.reports):
                 (out / f"report-{i}.json").write_bytes(payload)
@@ -127,8 +212,10 @@ def run_verifier(
         try:
             code = verifier.main()
         finally:
-            # Applies to success, regression, and exceptions at either replay stage.
-            assert {p.name: p.read_bytes() for p in root.iterdir()} == pinned
+            if installed_unchanged:
+                assert tree(root) == pinned
+            # The disposable workspaces are gone, whatever happened.
+            assert list(temp.iterdir()) == []
         captured = capsys.readouterr()
         return Invocation(code, captured.out, captured.err, report, tuple(replayed))
 
@@ -202,7 +289,7 @@ def test_valid_comparison_preserves_cli_contract(
     assert result.stderr == ""
     assert result.stdout == (
         f"sgl-project/sglang#1  base {BASE[:9]} -> head {HEAD[:9]}\n"
-        "(2 file(s) swapped into the pinned sglang)\n"
+        "(hybrid build: 5 PR file(s) overlaid on a copy of the pinned sglang 1.0.0; installed sglang unchanged)\n"
         f"fixtures replayed: {count} ({unsupported} unsupported)   fixed: {fixed}   regressed: {regressed}   "
         f"other changes: {len(changed) - fixed - regressed}\n"
         + "".join(f"  {key}: {old} -> {new}\n" for key, old, new in changed)
@@ -219,6 +306,16 @@ def test_valid_comparison_preserves_cli_contract(
         "changed": changed,
         "fixed": fixed,
         "regressed": regressed,
+        "build": "hybrid",
+        "pinned": {"package": "sglang", "version": "1.0.0", "files_verified": 5, "unchanged": True},
+        "overlay": [
+            {
+                "file": path,
+                "base": sha256(pr_file(path, BASE)) if sides[0] else None,
+                "head": sha256(pr_file(path, HEAD)) if sides[1] else None,
+            }
+            for path, sides in PLAN.items()
+        ],
     }
 
 
@@ -337,3 +434,156 @@ def test_package_root_uses_the_platform_venv_interpreter(
         with pytest.raises(Started) as started:
             verifier.package_root("sglang", "sglang")
     assert started.value.args == (str(venv / expected),)
+
+
+def test_download_failure_is_not_a_deletion(
+    verifier: ModuleType, run_verifier: RunVerifier, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gh_raw(repo: str, path: str, ref: str) -> bytes:
+        assert PLAN[path][ref == HEAD], (path, ref)
+        if (path, ref) == ("python/sglang/detector.py", HEAD):
+            raise verifier.DownloadError(f"cannot download {path} at {ref}: HTTP 502")
+        return pr_file(path, ref)
+
+    monkeypatch.setattr(verifier, "gh_raw", gh_raw)
+    result = run_verifier()
+    assert result.code == 3
+    assert result.replayed == ()  # every download happens before either replay
+    assert f"cannot download python/sglang/detector.py at {HEAD}: HTTP 502" in result.stderr
+    assert "download failure, not a deletion" in result.stderr
+    assert BASE[:9] in result.stderr and HEAD[:9] in result.stderr
+    assert result.stdout == "" and not result.report.exists()
+
+
+def test_gh_raw_reports_failures_instead_of_returning_nothing(
+    verifier: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(cmd, 1, b"", b"gh: Not Found (HTTP 404)\n")
+
+    monkeypatch.setattr(verifier.subprocess, "run", run)
+    with pytest.raises(
+        verifier.DownloadError, match=r"python/sglang/x.py at " + BASE + r": gh: Not Found \(HTTP 404\)"
+    ):
+        verifier.gh_raw("sgl-project/sglang", "python/sglang/x.py", BASE)
+
+
+@pytest.mark.parametrize(
+    ("entry", "plan"),
+    [
+        ({"filename": "p/a.py", "status": "modified"}, {"p/a.py": (True, True)}),
+        ({"filename": "p/a.py", "status": "changed"}, {"p/a.py": (True, True)}),
+        ({"filename": "p/a.py", "status": "added"}, {"p/a.py": (False, True)}),
+        ({"filename": "p/a.py", "status": "copied"}, {"p/a.py": (False, True)}),
+        ({"filename": "p/a.py", "status": "removed"}, {"p/a.py": (True, False)}),
+        (
+            {"filename": "p/b.py", "status": "renamed", "previous_filename": "p/a.py"},
+            {"p/a.py": (True, False), "p/b.py": (False, True)},
+        ),
+        ({"filename": "p/b.py", "status": "renamed", "previous_filename": "q/a.py"}, {"p/b.py": (False, True)}),
+        ({"filename": "p/a.json", "status": "modified"}, {}),
+        ({"filename": "q/a.py", "status": "removed"}, {}),
+    ],
+)
+def test_overlay_plan_follows_github_file_status(
+    verifier: ModuleType, entry: dict[str, str], plan: dict[str, tuple[bool, bool]]
+) -> None:
+    assert verifier.overlay_plan([entry], "p/") == plan
+
+
+@pytest.mark.parametrize("side", ["base", "head"])
+def test_ctrl_c_mid_replay_leaves_installed_engine_unchanged(run_verifier: RunVerifier, side: str) -> None:
+    def interrupt(current: str) -> None:
+        if current == side:
+            raise KeyboardInterrupt
+
+    result = run_verifier(during=interrupt)
+    assert result.code == 130
+    assert result.replayed == (("base",) if side == "base" else ("base", "head"))
+    assert f"cancelled during {side} (signal 2)" in result.stderr
+    assert "installed sglang unchanged (5 recorded files verified)" in result.stderr
+    assert result.stdout == "" and not result.report.exists()
+
+
+def test_sigterm_mid_replay_cleans_up_and_restores_the_handler(run_verifier: RunVerifier) -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    result = run_verifier(during=lambda side: signal.raise_signal(signal.SIGTERM))
+    assert result.code == 143
+    assert result.replayed == ("base",)
+    assert "cancelled during base (signal 15)" in result.stderr
+    assert "installed sglang unchanged" in result.stderr
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_installed_engine_changed_during_run_is_reported(run_verifier: RunVerifier, installed: Path) -> None:
+    def tamper(side: str) -> None:
+        if side == "head":
+            (installed / "unrelated.py").write_bytes(b"# written through by something else\n")
+
+    result = run_verifier(during=tamper, installed_unchanged=False)
+    assert result.code == 3
+    assert f"the installed sglang CHANGED during verification: {installed / 'unrelated.py'}" in result.stderr
+    assert result.stdout == "" and not result.report.exists()
+
+
+@pytest.mark.parametrize("damage", ["modified", "missing"])
+def test_refuses_an_installed_engine_that_differs_from_its_record(
+    run_verifier: RunVerifier, installed: Path, damage: str
+) -> None:
+    # e.g. left behind by an interrupted run of the earlier swap-in-place verifier
+    if damage == "modified":
+        (installed / "detector.py").write_bytes(b"# swapped in by an earlier run\n")
+    else:
+        (installed / "removed.py").unlink()
+    result = run_verifier()
+    assert result.code == 3
+    assert result.replayed == ()
+    assert "differs from its install record in 1 file(s)" in result.stderr
+    assert "scripts/engines/sglang.sh" in result.stderr
+
+
+def test_refuses_without_an_install_record(run_verifier: RunVerifier, installed: Path) -> None:
+    (installed.parent / "sglang-1.0.0.dist-info" / "RECORD").write_text("")
+    result = run_verifier()
+    assert result.code == 3 and result.replayed == ()
+    assert "cannot verify the installed sglang: no install record with file hashes" in result.stderr
+
+
+def test_refuses_an_overlay_that_is_not_imported_first(
+    verifier: ModuleType, run_verifier: RunVerifier, installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(verifier, "package_root", lambda engine, package, overlay=None: installed)
+    result = run_verifier()
+    assert result.code == 3 and result.replayed == ()
+    assert f"the overlay is not imported first: sglang resolves to {installed}" in result.stderr
+
+
+def test_pythonpath_is_reserved_for_the_overlay(
+    verifier: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(verifier, "gh_json", lambda *a: pytest.fail("must not request metadata"))
+    monkeypatch.setattr(sys, "argv", ["verify", "--engine", "sglang", "--pr", "1", "--env", "PYTHONPATH=/elsewhere"])
+    with pytest.raises(SystemExit) as exc:
+        verifier.main()
+    assert exc.value.code == 2
+    assert "--env PYTHONPATH is reserved for the PR overlay" in capsys.readouterr().err
+
+
+def test_package_root_with_overlay_uses_the_worker_path(
+    verifier: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interpreter is never started: the fake records the environment it would get."""
+    seen: list[dict[str, str] | None] = []
+
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(kwargs["env"])  # type: ignore[arg-type]
+        return subprocess.CompletedProcess(cmd, 0, f"{tmp_path / 'overlay' / 'sglang'}\n", "")
+
+    monkeypatch.setattr(verifier.subprocess, "run", run)
+    monkeypatch.setenv("PYTHONPATH", "/from/the/shell")
+    monkeypatch.setenv("VIRTUAL_ENV", "/main/env")
+    assert verifier.package_root("sglang", "sglang", tmp_path / "overlay") == tmp_path / "overlay" / "sglang"
+    assert verifier.package_root("sglang", "sglang") == tmp_path / "overlay" / "sglang"
+    env = seen[0]
+    assert env is not None and env["PYTHONPATH"] == str(tmp_path / "overlay") and "VIRTUAL_ENV" not in env
+    assert seen[1] is None

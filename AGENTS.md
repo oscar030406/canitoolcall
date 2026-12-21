@@ -52,7 +52,7 @@ For failures, start with the [read-only diagnostic skill](skills/canitoolcall-di
 
 ## Verify an upstream fix PR
 
-For Python engines (vLLM, SGLang, transformers), one command swaps the PR's changed files into the pinned engine, replays the fixtures at the PR's base and head commits, restores the pinned files, and prints what changed:
+For Python engines (vLLM, SGLang, transformers), one command overlays the PR's changed Python files on a temporary copy of the pinned engine, replays the fixtures at the PR's base and head commits, and prints what changed. The installed engine is never written to:
 
 ```sh
 bash scripts/engines/sglang.sh
@@ -69,7 +69,7 @@ fixtures replayed: 48   fixed: 3   regressed: 0   other changes: 0
   gemma4/numeric-arguments: fail -> pass
 ```
 
-Runs since this change also print "(N unsupported)" on the `fixtures replayed` line.
+Runs since this change also print "(N unsupported)" on the `fixtures replayed` line. Current runs also print a second line, `(hybrid build: N PR file(s) overlaid on a copy of the pinned <engine> <version>; installed <engine> unchanged)`: the result is the pinned release plus the PR's Python files, not a build of the PR's whole tree, so say "hybrid" when you report it. The JSON report adds `build: "hybrid"`, the pinned `version`, and the SHA-256 of each overlaid file at base and head (`null` where the PR adds, deletes or renames the file away). A file that cannot be downloaded stops the run with exit 3; it is never treated as deleted. The installed engine's files are checked against their install record (the wheel `RECORD` hashes) before the run and on exit, including after Ctrl-C (exit 130) or SIGTERM (exit 143). If they already differ, for example after an interrupted run of an older version of this script, reinstall the engine with its setup script.
 
 The exit code is 0 when nothing regressed, 1 on a regression, and 3 when no reliable comparison is available. Both the Python and compiled routes use `scripts/replay_report.py` to check each side against the selected fixture IDs. A harness error, a change in which fixtures are supported, or a selection with no supported cases stops the comparison. Include the diagnostic in the tracking issue when a comparison stops.
 

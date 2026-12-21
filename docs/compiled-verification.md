@@ -2,7 +2,8 @@
 
 The compiled route of `scripts/verify_upstream_pr.py` builds Ollama or llama.cpp
 from the complete, immutable base/head SHAs returned for the selected pull
-request. The Python-engine overlay route is unchanged.
+request. The Python-engine route instead overlays the PR's changed Python files
+on temporary copies of the pinned package (a hybrid build); see AGENTS.md.
 
 ```sh
 uv sync
