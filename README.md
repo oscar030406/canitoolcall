@@ -50,6 +50,7 @@ The [December 17 snapshot](results/2026-12-17/README.md) covers 588 fixtures acr
 
 Use **Find a model** to choose a repository, engine pin and scenario. Follow the fixture link to see what failed, or share the selection link. The directory and family grid also work without JavaScript.
 
+<!-- BEGIN generated:results-table (uv run python scripts/coverage_facts.py) -->
 | Engine | Version | Pass | Soft pass | Fail | Error | Unsupported |
 |---|---|---:|---:|---:|---:|---:|
 | vLLM | 0.34.0 | 346 | 102 | 138 | 0 | 2 |
@@ -58,6 +59,7 @@ Use **Find a model** to choose a repository, engine pin and scenario. Follow the
 | Ollama | 7af39318 | 243 | 31 | 32 | 0 | 282 |
 | HF transformers | 5.27.1 | 34 | 27 | 14 | 0 | 513 |
 | mlx-lm | 0.32.2 | 187 | 73 | 37 | 0 | 291 |
+<!-- END generated:results-table -->
 
 Compare engines only on fixtures they both support. The 514 failing cases include policy differences, and several cases may share a root cause. December triage is pending.
 
@@ -262,7 +264,7 @@ A case gets the worst status over its checks: `fail` > `error` > `soft pass` > `
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |
   | Ollama | `7af39318` (built-in parsers) |
-  | mlx-lm | 0.32.2 (needs mlx: macOS arm64, or Linux through the `mlx-cpu` wheels; not in the committed snapshot yet) |
+  | mlx-lm | 0.32.2 (needs mlx: macOS arm64, or Linux through the `mlx-cpu` wheels) |
 
 - **How adapters run the parsers:**
   - Python engines: the adapter imports the engine's parser classes and calls them the way the engine's own server does.
