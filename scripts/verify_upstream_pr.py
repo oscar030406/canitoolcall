@@ -27,6 +27,15 @@ changes can fail to import. The script reports that as an error rather than
 a result. A file the PR adds, deletes or renames is absent from the overlay at
 the side where it does not exist; a file that cannot be downloaded is an
 error. Incomplete or invalid replay reports also return exit code 3.
+
+A file the PR modifies, deletes or renames away must also exist in the pinned
+package. If it does not, the pinned engine has moved or deleted it since the
+PR's base, the overlaid copy would be a file nothing imports, and base and head
+would replay the same pinned code. The run stops with exit code 3 before any
+download or replay and names every such file. Files the PR adds are exempt.
+When both replays are identical in every case, check and observed output,
+although the overlaid files differ, a note says the selected fixtures may not
+reach the changed code; the exit code is unchanged.
 """
 
 from __future__ import annotations
@@ -113,6 +122,20 @@ def overlay_plan(entries: list[dict[str, str]], prefix: str) -> dict[str, tuple[
             plan[f["previous_filename"]] = (True, False)
         plan[f["filename"]] = (status not in ("added", "copied", "renamed"), status != "removed")
     return {name: sides for name, sides in plan.items() if name.startswith(prefix) and name.endswith(".py")}
+
+
+def missing_in_pinned(plan: dict[str, tuple[bool, bool]], root: Path, prefix: str) -> list[str]:
+    """PR files that exist at the PR's base but not in the pinned package (moved or deleted since)."""
+    return [f for f, (at_base, _) in plan.items() if at_base and not (root / f[len(prefix) :]).is_file()]
+
+
+def replay_view(out_dir: Path) -> list[list[object]]:
+    """Each case's status, checks and observed output, to tell whether two replays differ at all."""
+    (found,) = out_dir.glob("*.json")  # read_cases has checked there is exactly one
+    cases = json.loads(found.read_text(encoding="utf-8"))["cases"]
+    return sorted(
+        ([c["fixture_id"], c["status"], c.get("checks"), c.get("observed")] for c in cases), key=lambda c: str(c[0])
+    )
 
 
 def install_record(root: Path, package: str) -> tuple[str, dict[Path, tuple[str, str]]]:
@@ -247,12 +270,40 @@ def main() -> int:
             file=sys.stderr,
         )
         return 3
+    if missing := missing_in_pinned(plan, root, prefix):
+        reason = (
+            f"cannot replay on the pinned {a.engine} {version}: {len(missing)} file(s) the PR changes "
+            f"exist at the PR's base but not in the pinned package: {', '.join(missing)}"
+        )
+        print(f"{label}: {reason}", file=sys.stderr)
+        print("The pinned engine has moved or deleted these files since the PR's base (the PR", file=sys.stderr)
+        print("probably predates a refactor). Overlaying them would add files nothing imports, so", file=sys.stderr)
+        print("base and head would replay the same pinned code. Nothing was replayed; this is", file=sys.stderr)
+        print("not a result about the PR. Rebase the PR onto the pinned release, or verify it", file=sys.stderr)
+        print("against an engine version that still has these files.", file=sys.stderr)
+        if a.json:
+            unreplayable = {
+                "engine": a.engine,
+                "repo": repo,
+                "pr": a.pr,
+                "base": base,
+                "head": head,
+                "files": list(plan),
+                "status": "unreplayable",
+                "error": reason,
+                "missing_in_pinned": missing,
+                "build": "hybrid",
+                "pinned": {"package": package, "version": version, "files_verified": len(record), "unchanged": True},
+            }
+            a.json.write_text(json.dumps(unreplayable, indent=2))
+        return 3
 
     work = Path(tempfile.mkdtemp(prefix=f"verify-{a.engine}-{a.pr}-"))
     previous = signal.signal(signal.SIGTERM, _cancel)
     code, stage = 3, "download"
     results: dict[str, dict[str, str]] = {}
     contents: dict[str, dict[str, bytes | None]] = {}
+    views: dict[str, list[list[object]]] = {}
     try:
         # Every file the PR has at a side is fetched at that exact SHA before any replay.
         for i, (side, sha) in enumerate((("base", base), ("head", head))):
@@ -273,6 +324,7 @@ def main() -> int:
             out = work / side
             out.mkdir()
             results[side] = replay(a.engine, a.family, out, a.env, overlay)
+            views[side] = replay_view(out)
         code = 0
     except (KeyboardInterrupt, Cancelled) as e:
         signum = e.signum if isinstance(e, Cancelled) else int(signal.SIGINT)
@@ -306,6 +358,8 @@ def main() -> int:
         side: {f: None if data is None else hashlib.sha256(data).hexdigest() for f, data in files.items()}
         for side, files in contents.items()
     }
+    # Possible when the fixtures never reach the changed code, so a note, not an error.
+    identical = views["base"] == views["head"] and any(digest["base"][f] != digest["head"][f] for f in plan)
     report: dict[str, object] = {
         "engine": a.engine,
         "repo": repo,
@@ -313,7 +367,10 @@ def main() -> int:
         "base": base,
         "head": head,
         "files": list(plan),
+        "status": "compared",
+        "missing_in_pinned": [],
         **comparison,
+        "identical_replays": identical,
         "build": "hybrid",
         "pinned": {"package": package, "version": version, "files_verified": len(record), "unchanged": True},
         # sha256 of each overlaid file at each side; null where the PR's file does not exist at that side
@@ -325,6 +382,11 @@ def main() -> int:
         f"installed {a.engine} unchanged)"
     )
     print_comparison(comparison)
+    if identical:
+        print(
+            "note: base and head replays are identical in every case, check and observed output, although the "
+            "overlaid files differ. The selected fixtures may not reach the changed code."
+        )
     if a.json:
         a.json.write_text(json.dumps(report, indent=2))
     return 1 if comparison["regressed"] else 0

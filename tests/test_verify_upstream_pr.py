@@ -284,6 +284,12 @@ def test_valid_comparison_preserves_cli_contract(
     result = run_verifier(before, after)
     count = len(json.loads(before.reports[0])["cases"])
     unsupported = sum(c["status"] == "unsupported" for c in json.loads(after.reports[0])["cases"])
+    # The overlaid files differ at base and head, so identical replays get a note (and keep their exit code).
+    identical = before.reports == after.reports
+    note = (
+        "note: base and head replays are identical in every case, check and observed output, although the "
+        "overlaid files differ. The selected fixtures may not reach the changed code.\n"
+    )
     assert result.code == code
     assert result.replayed == ("base", "head")
     assert result.stderr == ""
@@ -293,6 +299,7 @@ def test_valid_comparison_preserves_cli_contract(
         f"fixtures replayed: {count} ({unsupported} unsupported)   fixed: {fixed}   regressed: {regressed}   "
         f"other changes: {len(changed) - fixed - regressed}\n"
         + "".join(f"  {key}: {old} -> {new}\n" for key, old, new in changed)
+        + (note if identical else "")
     )
     assert json.loads(result.report.read_text()) == {
         "engine": "sglang",
@@ -301,11 +308,14 @@ def test_valid_comparison_preserves_cli_contract(
         "base": BASE,
         "head": HEAD,
         "files": FILES,
+        "status": "compared",
+        "missing_in_pinned": [],
         "fixtures": count,
         "unsupported": unsupported,
         "changed": changed,
         "fixed": fixed,
         "regressed": regressed,
+        "identical_replays": identical,
         "build": "hybrid",
         "pinned": {"package": "sglang", "version": "1.0.0", "files_verified": 5, "unchanged": True},
         "overlay": [
@@ -587,3 +597,100 @@ def test_package_root_with_overlay_uses_the_worker_path(
     env = seen[0]
     assert env is not None and env["PYTHONPATH"] == str(tmp_path / "overlay") and "VIRTUAL_ENV" not in env
     assert seen[1] is None
+
+
+def checked(status: str, detail: str | None) -> dict[str, object]:
+    return {
+        "fixture_id": "fam/a",
+        "status": status,
+        "checks": [{"check": "expected_match", "status": status, "detail": detail}],
+    }
+
+
+def test_same_statuses_with_different_checks_get_no_note(run_verifier: RunVerifier) -> None:
+    before = document(
+        {"cases": [checked("fail", "tool_calls: expected ['f'], got []"), {"fixture_id": "fam/b", "status": "pass"}]}, 1
+    )
+    after = document(
+        {
+            "cases": [
+                checked("fail", "tool_calls[0].arguments: expected '{}', got '{'"),
+                {"fixture_id": "fam/b", "status": "pass"},
+            ]
+        },
+        1,
+    )
+    result = run_verifier(before, after)
+    assert result.code == 0 and "fixed: 0   regressed: 0   other changes: 0" in result.stdout
+    assert "note:" not in result.stdout
+    assert json.loads(result.report.read_text())["identical_replays"] is False
+
+
+# The vllm#58829 shape: the PR modifies a file the pinned engine no longer has
+# (vllm#63569 deleted it), so overlaying it would change nothing that is imported.
+MOVED = "python/sglang/llama_tool_parser.py"
+
+
+@pytest.mark.parametrize(
+    ("entries", "missing"),
+    [
+        pytest.param([{"filename": MOVED, "status": "modified"}], [MOVED], id="modified"),
+        pytest.param([{"filename": MOVED, "status": "removed"}], [MOVED], id="removed"),
+        pytest.param(
+            [{"filename": "python/sglang/new_parser.py", "status": "renamed", "previous_filename": MOVED}],
+            [MOVED],
+            id="renamed-away",
+        ),
+        # Partial comparisons are refused too: the replay would drop part of the PR without saying so.
+        pytest.param([*ENTRIES, {"filename": MOVED, "status": "modified"}], [MOVED], id="mixed"),
+        pytest.param(
+            [{"filename": MOVED, "status": "modified"}, {"filename": "python/sglang/gone.py", "status": "modified"}],
+            [MOVED, "python/sglang/gone.py"],
+            id="every-file-named",
+        ),
+    ],
+)
+def test_pr_file_missing_from_the_pinned_engine_is_unreplayable(
+    verifier: ModuleType,
+    run_verifier: RunVerifier,
+    monkeypatch: pytest.MonkeyPatch,
+    entries: list[dict[str, str]],
+    missing: list[str],
+) -> None:
+    monkeypatch.setattr(
+        verifier, "gh_json", lambda *a: {"base": {"sha": BASE}, "head": {"sha": HEAD}} if len(a) == 1 else entries
+    )
+    monkeypatch.setattr(verifier, "gh_raw", lambda *a: pytest.fail("must not download"))
+    result = run_verifier()
+    assert result.code == 3
+    assert result.replayed == ()
+    assert result.stdout == ""
+    assert result.stderr.startswith(
+        f"sgl-project/sglang#1  base {BASE[:9]} -> head {HEAD[:9]}: cannot replay on the pinned sglang 1.0.0: "
+        f"{len(missing)} file(s) the PR changes exist at the PR's base but not in the pinned package: "
+        f"{', '.join(missing)}\n"
+    )
+    assert "predates a refactor" in result.stderr and "not a result about the PR" in result.stderr
+    report = json.loads(result.report.read_text())
+    assert report["status"] == "unreplayable" and report["missing_in_pinned"] == missing
+    assert not {"fixtures", "fixed", "regressed", "changed"} & report.keys()
+
+
+@pytest.mark.parametrize(
+    ("entry", "missing"),
+    [
+        ({"filename": "p/detector.py", "status": "modified"}, []),
+        ({"filename": "p/absent.py", "status": "modified"}, ["p/absent.py"]),
+        ({"filename": "p/absent.py", "status": "added"}, []),  # new in the PR: nothing to diverge from
+        ({"filename": "p/absent.py", "status": "copied"}, []),
+        ({"filename": "p/absent.py", "status": "removed"}, ["p/absent.py"]),
+        ({"filename": "p/new.py", "status": "renamed", "previous_filename": "p/detector.py"}, []),
+        ({"filename": "p/new.py", "status": "renamed", "previous_filename": "p/absent.py"}, ["p/absent.py"]),
+        ({"filename": "p/sub/absent.py", "status": "added"}, []),
+    ],
+)
+def test_missing_in_pinned_exempts_only_files_the_pr_adds(
+    verifier: ModuleType, installed: Path, entry: dict[str, str], missing: list[str]
+) -> None:
+    plan = verifier.overlay_plan([entry], "p/")
+    assert verifier.missing_in_pinned(plan, installed, "p/") == missing
