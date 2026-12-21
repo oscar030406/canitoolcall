@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+from canitoolcall.adapters import engine_name
 from canitoolcall.matrix import _date, _evidence_basis, _natural_key, _parse_time, _pct
 from canitoolcall.results import REASON_CODES, Status
 
@@ -29,6 +30,16 @@ TIMEOUT = 15.0
 MAX_BYTES = 20 * 1024 * 1024
 MIN_PARTIAL = 3
 """Shortest query (after normalising) allowed to match by substring."""
+MAX_CANDIDATES = 10
+_QUANT = re.compile(
+    r"(?<![a-z0-9])(?:gguf|ggml|awq|gptq|exl[23]|mlx|bnb|nf4|nvfp4|mxfp4|fp[48]|int[48]|w\d+a\d+|\d+bit"
+    r"|i?q\d+(?:_[a-z0-9]+)*|b?f16|latest)(?![a-z0-9])"
+)
+"""Quantization, conversion and runtime-tag words that a Hugging Face repo ID of the original model lacks."""
+_REFUSAL = (
+    "The matrix is keyed by Hugging Face repo ID, and lookup does not guess which repo a runtime tag or "
+    "quantized build came from; pass the original model's repo ID."
+)
 
 
 class LookupFailure(Exception):
@@ -287,21 +298,33 @@ def resolve(data: Mapping[str, Any], query: str) -> tuple[str, str, str | None]:
         if _norm(str(info.get(slug, {}).get("name", ""))) == q:
             return slug, "family name", None
 
+    if ":" in query:  # a repo ID never has one; normalising would turn qwen3:8b into Qwen/Qwen3-8B
+        raise _refusal(query, "a runtime tag (Ollama-style name:tag)", info)
+
     def is_model(m: str) -> bool:
         return q in {_norm(m), _norm(m.split("/", 1)[-1])}
 
     exact = _hits(families, info, is_model, models_only=True)
     if len(exact) == 1:
-        models = [str(m) for m in info[exact[0]].get("models", []) if is_model(str(m))]
-        return exact[0], "model name", models[0] if len(models) == 1 else None
+        models = sorted(str(m) for m in info[exact[0]].get("models", []) if is_model(str(m)))
+        if len(models) > 1:
+            raise LookupFailure(
+                clean(f"{query!r} matches several models; pass one Hugging Face repo ID: {_list(models)}")
+            )
+        return exact[0], "model name", models[0]
     if len(exact) > 1:
-        raise _ambiguous(query, exact)
+        raise _ambiguous(query, exact, _models(info, is_model))
 
-    loose = _hits(families, info, lambda s: q in _norm(s)) if len(q) >= MIN_PARTIAL else []
+    def is_partial(s: str) -> bool:
+        return q in _norm(s)
+
+    loose = _hits(families, info, is_partial) if len(q) >= MIN_PARTIAL else []
     if len(loose) == 1:
         return loose[0], "partial match", None
     if len(loose) > 1:
-        raise _ambiguous(query, loose)
+        raise _ambiguous(query, loose, _models(info, is_partial))
+    if _QUANT.search(query.lower()):
+        raise _refusal(query, "a quantized or converted build (GGUF, AWQ, MLX, ...)", info)
     note = f" (partial matches need at least {MIN_PARTIAL} characters)" if len(q) < MIN_PARTIAL else ""
     if not info:
         note += " (this matrix.json has no model list, so only family slugs and names were matched)"
@@ -320,8 +343,28 @@ def _hits(families: list[str], info: Mapping[str, Any], match: Any, models_only:
     return out
 
 
-def _ambiguous(query: str, slugs: list[str]) -> LookupFailure:
-    return LookupFailure(clean(f"{query!r} matches several families ({', '.join(slugs)}); use a family slug"))
+def _models(info: Mapping[str, Any], match: Any) -> list[str]:
+    return sorted({str(m) for meta in info.values() for m in meta.get("models", []) if match(str(m))})
+
+
+def _list(names: list[str]) -> str:
+    more = len(names) - MAX_CANDIDATES
+    return ", ".join(names[:MAX_CANDIDATES]) + (f" (and {more} more)" if more > 0 else "")
+
+
+def _ambiguous(query: str, slugs: list[str], models: list[str]) -> LookupFailure:
+    repos = f", or one of these Hugging Face repo IDs: {_list(models)}" if models else ""
+    return LookupFailure(clean(f"{query!r} matches several families ({', '.join(slugs)}); use a family slug{repos}"))
+
+
+def _refusal(query: str, kind: str, info: Mapping[str, Any]) -> LookupFailure:
+    """Refuse a runtime tag or quantized name, listing original repos it may come from (never picking one)."""
+    key = _norm(_QUANT.sub("", query.lower().replace(":", "-").rsplit("/", 1)[-1]))
+    near = []
+    if len(key) >= MIN_PARTIAL:
+        near = _models(info, lambda m: key in _norm(m.split("/", 1)[-1]) or _norm(m.split("/", 1)[-1]) in key)
+    hint = f" Candidates only, not an answer: {_list(near)}." if near else ""
+    return LookupFailure(clean(f"{query!r} looks like {kind}, not a Hugging Face repo ID. {_REFUSAL}{hint}"))
 
 
 def lookup(
@@ -336,8 +379,12 @@ def lookup(
     """
     family, how, model = resolve(data, query)
     engines = sorted({str(e["name"]) for e in data["engines"]})
+    alias = None
     if engine is not None and engine.lower() not in {e.lower() for e in engines}:
-        raise LookupFailure(clean(f"unknown engine {engine!r}; engines in this matrix: {', '.join(engines)}"))
+        name = engine_name(engine)
+        if name is None or name not in engines:
+            raise LookupFailure(clean(f"unknown engine {engine!r}; engines in this matrix: {', '.join(engines)}"))
+        alias, engine = {"query": clean(engine), "engine": name}, name
     cells = [
         c
         for c in data["cells"]
@@ -379,7 +426,7 @@ def lookup(
                 "url": clean(urljoin(base_url, page or c["page"])),
             }
         )
-    return {
+    result: dict[str, Any] = {
         "query": clean(query),
         "family": clean(family),
         "matched_by": how,
@@ -387,6 +434,9 @@ def lookup(
         "schema_version": clean(data["schema_version"]),
         "cells": rows,
     }
+    if alias is not None:
+        result["engine_alias"] = alias
+    return result
 
 
 def format_table(result: Mapping[str, Any]) -> str:
@@ -394,7 +444,11 @@ def format_table(result: Mapping[str, Any]) -> str:
     lines = [clean(f"{result['family']} (matched {result['query']!r} by {result['matched_by']})")]
     model = result.get("model")
     if model is not None:
-        lines.append(clean(f"Model query for {model}"))
+        resolved = f" (resolved from {result['query']!r})" if model != result["query"] else ""
+        lines.append(clean(f"Model query for {model}{resolved}"))
+    alias = result.get("engine_alias")
+    if alias is not None:
+        lines.append(clean(f"Engine {alias['query']!r} resolved to {alias['engine']}"))
     rows = []
     for c in result["cells"]:
         basis = (c.get("evidence") or {}).get("basis", "unknown")

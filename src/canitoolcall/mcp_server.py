@@ -384,7 +384,11 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
     @server.tool(annotations=read_only)
     async def lookup(name: str, engine: str | None = None) -> dict[str, Any]:
         """Does a model family parse on an engine? `name` is a family slug, family name or model name
-        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
+        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine and accepts
+        aliases such as "llama.cpp", "mlx-lm" or "hf" (engine_alias then says which engine was used).
+        Results are keyed by Hugging Face repo ID: `model` is the exact repo a name resolved to. An
+        ambiguous name, an Ollama tag ("qwen3:8b") or a quantized build ("...-GGUF", "Q4_K_M") is an
+        error that may list candidate repo IDs; they are candidates, not an answer.
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
         page_scope describes the linked page, which can be broader on older matrices.

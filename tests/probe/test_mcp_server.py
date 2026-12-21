@@ -169,6 +169,22 @@ def test_lookup_errors_are_tool_errors(matrix_path: Path) -> None:
     assert err and "no cell" in text
 
 
+def test_lookup_resolves_aliases_and_refuses_tags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    matrix = json.loads(json.dumps(MATRIX).replace('"sglang"', '"mlx_lm"').replace("/sglang/", "/mlx_lm/"))
+    p = tmp_path / "matrix.json"
+    p.write_text(json.dumps(matrix), encoding="utf-8")
+
+    err, data, _ = call("lookup", {"name": "alpha-7b", "engine": "mlx-lm"}, matrix=p)
+    assert not err and data["model"] == "acme/Alpha-7B"
+    assert data["engine_alias"] == {"query": "mlx-lm", "engine": "mlx_lm"}
+    assert main(["lookup", "alpha-7b", "--engine", "mlx-lm", "--matrix", str(p), "--json"]) == 0
+    assert data == json.loads(capsys.readouterr().out)
+
+    for name in ("alpha:7b", "someone/Alpha-7B-GGUF"):
+        err, _, text = call("lookup", {"name": name}, matrix=p)
+        assert err and "keyed by Hugging Face repo ID" in text and "not an answer: acme/Alpha-7B" in text
+
+
 def test_bad_matrix_is_a_tool_error(tmp_path: Path) -> None:
     err, _, text = call("list_engines", matrix=tmp_path / "missing.json")
     assert err and "cannot read" in text
