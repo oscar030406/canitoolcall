@@ -74,6 +74,7 @@ Suppose the new family's slug is `acme`, for a model `acme-ai/Acme-3`. The PR co
 - [ ] `output_token_ids` and `tokenizer` are present wherever the source allows.
 - [ ] Re-running the generator leaves `git diff` clean.
 - [ ] `canitoolcall validate` reports 0 issues, and the full lint and test command passes.
+- [ ] `uv run python scripts/coverage_facts.py` has updated the corpus totals in `docs/coverage-facts.json` and reports nothing left to fix by hand (for example the fixture total in the README diagram and the family list).
 - [ ] `docs/formats/acme.md` cites the template and every engine parser by URL at a pinned revision.
 
 ## Fixture provenance rules

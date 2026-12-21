@@ -1,4 +1,4 @@
-# CanIToolCall fixture spec v0.1
+# CanIToolCall fixture spec v0.2
 
 A **fixture** is one raw model output together with the tools offered and the parse a correct engine must produce. Fixtures are language-neutral JSON Lines files, so any harness (Python, Rust, TypeScript, Go) can replay them.
 

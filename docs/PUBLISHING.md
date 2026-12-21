@@ -23,6 +23,7 @@ Nothing is pushed or published from the development machine. The repository, the
 
 - [ ] Audit the fixtures before release. Every fixture must have provenance. Re-run every `scripts/fixtures/*/build.py`, and check that `git diff` stays clean.
 - [ ] Make sure only dated snapshots under `results/YYYY-MM-DD/` are committed (other results files and `/site/_build/` are gitignored), and that `.engines/` and `.venvs/` are ignored too.
+- [ ] After committing a new snapshot, run `uv run python scripts/coverage_facts.py`. It rewrites [`docs/coverage-facts.json`](coverage-facts.json) and the generated results tables in `README.md` and the snapshot's `README.md` (copy the `generated:snapshot-table` markers from the previous snapshot's README first). It then lists each hand-written count, date, pin or link that no longer matches, with its file and line, for you to fix. `--check` changes nothing, and `tests/core/test_coverage_facts.py` runs the same check. Older snapshot READMEs and release notes are historical and are left as written.
 
 ## 2. GitHub repository
 
