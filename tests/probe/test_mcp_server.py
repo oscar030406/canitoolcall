@@ -1097,7 +1097,7 @@ def test_concurrent_probe_calls_are_bounded(matrix_path: Path, raw_server: Any, 
     assert len(refused) == 1 and "already running" in refused[0]
 
 
-# --------------------------------------------------------------------------- api selection: budgets, CLI parity
+# ------------------------------------------------------------- api selection: budgets, cancellation, CLI parity
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -1138,6 +1138,46 @@ def test_default_result_is_the_chat_result(matrix_path: Path, mock_openai: MockO
     assert strip(default) == strip(chat)
     key = json.dumps
     assert sorted(map(key, default_requests)) == sorted(key(body) for _, body in mock_openai.requests)
+
+
+@pytest.mark.parametrize("api", APIS)
+def test_a_cancelled_probe_starts_no_new_request_and_keeps_its_slot(
+    matrix_path: Path, raw_server: Any, monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
+    import time
+
+    import canitoolcall.mcp_server as ms
+
+    monkeypatch.setattr(ms, "MAX_PARALLEL_PROBES", 1)
+    paths: list[str] = []
+
+    def respond(h: Any, headers: dict[str, str]) -> None:
+        paths.append(h.path)
+        time.sleep(0.5)
+        reply_text(h, "ok")
+
+    srv = raw_server(respond)
+    args = {"base_url": srv.base_url, "model": "m", "stream": False, "timeout_s": 5, "concurrency": 1, "api": api}
+    seen: dict[str, Any] = {}
+
+    async def go() -> None:
+        async with Client(build_server(str(matrix_path))) as client:
+            with anyio.move_on_after(0.2):  # the client gives up: notifications/cancelled
+                await client.call_tool("probe", args)
+            seen["early"] = await client.call_tool("probe", args)  # its first request is still running
+            await anyio.sleep(1.0)  # that request ends; nothing new may start
+            seen["sent_by_cancelled"] = len(paths)
+            seen["later"] = await client.call_tool("probe", {**args, "concurrency": 8})
+
+    anyio.run(go)
+    early = seen["early"]
+    assert early.is_error and "already running" in " ".join(getattr(c, "text", "") for c in early.content)
+    assert seen["sent_by_cancelled"] == 1
+    later = seen["later"]
+    assert not later.is_error  # the slot came back once the cancelled call's request had ended
+    # A content-only answer fails call-id-roundtrip's first request, so no follow-up: 10 requests per API.
+    endpoints = {"chat": "/v1/chat/completions", "responses": "/v1/responses"}
+    assert sorted(paths[1:]) == sorted(endpoints[a] for a in API_MODES[api] for _ in BUILTIN_SCENARIOS)
 
 
 @pytest.mark.parametrize("api", APIS)

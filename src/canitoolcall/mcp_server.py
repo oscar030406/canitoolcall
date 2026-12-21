@@ -17,6 +17,7 @@ import http.client
 import ipaddress
 import os
 import socket
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -280,12 +281,13 @@ def tool_probe(
     api: str = "chat",
     *,
     policy: ProbePolicy | None = None,
+    cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run ``canitoolcall probe --api API`` against ``base_url`` if the operator's ``policy`` allows it; never
     returns the key.
 
     The policy is checked against ``base_url`` itself, so ``api`` (which only changes the path appended to it)
-    cannot widen or narrow what is reachable.
+    cannot widen or narrow what is reachable. Once ``cancelled`` is set no new request starts.
 
     The key (raw, ``Bearer`` form, base64 and percent-encoded) is removed from every string of the returned
     report, and keys shorter than 8 characters are never sent. Responses are capped at 8 MB and
@@ -346,6 +348,7 @@ def tool_probe(
                 deadline_s=2 * timeout_s,
                 error_bytes=MAX_ERROR_DETAIL,
                 ends_at=time.monotonic() + MAX_PROBE_S,
+                cancelled=cancelled,
             ),
         )
     except (ProbeRequestError, ValueError, http.client.HTTPException):
@@ -438,8 +441,10 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         Returns per-scenario outcomes, each with its `api`."""
         if probe_slots.locked():
             raise ToolError(f"{MAX_PARALLEL_PROBES} probes are already running; try again when one finishes")
-        async with probe_slots:
-            return await run(
+        await probe_slots.acquire()
+        cancelled = threading.Event()
+        work = asyncio.ensure_future(
+            run(
                 tool_probe,
                 base_url,
                 model,
@@ -449,7 +454,23 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
                 concurrency,
                 api,
                 policy=probe_policy,
+                cancelled=cancelled,
             )
+        )
+
+        def finished(task: asyncio.Future[dict[str, Any]]) -> None:
+            probe_slots.release()
+            if not task.cancelled():
+                task.exception()  # retrieved, so a call nobody awaits any more logs no warning
+
+        # A cancelled call starts no new request, and keeps its slot until its running requests have ended
+        # (each within its deadline), so cancelling and calling again cannot exceed MAX_PARALLEL_PROBES.
+        work.add_done_callback(finished)
+        try:
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     return server
 
