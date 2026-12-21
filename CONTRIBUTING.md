@@ -1,5 +1,7 @@
 # Contributing to CanIToolCall
 
+Choose an ID from the [work backlog](WISHLIST.md) and check linked issues, existing PRs and dependencies before starting. The [roadmap](docs/ROADMAP.md) includes a handoff template and focused checks by work area.
+
 Thank you for helping. Most contributions fall into one of three kinds, and each fits in a single PR:
 
 1. **Add a model family.** This is the most common kind, and the rest of this guide centres on it.

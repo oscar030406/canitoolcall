@@ -1,4 +1,4 @@
-# CanIToolCall fixture spec v0.1
+# CanIToolCall fixture spec v0.2
 
 A **fixture** is one raw model output together with the tools offered and the parse a correct engine must produce. Fixtures are language-neutral JSON Lines files, so any harness (Python, Rust, TypeScript, Go) can replay them.
 
@@ -145,7 +145,7 @@ For each fixture and engine, the runner produces one non-streaming parse and one
 | `arguments_schema` | every call's arguments validate against the tool's `parameters` schema, and the name is one of the offered tools |
 | `parallel_order` | the number of calls and their order of names match `expected` |
 
-A case's status is the worst over its checks: `fail` > `error` > `soft_pass` > `pass`. It is `unsupported` when the adapter has no parser configuration for the family or model, and the case then records the adapter's `reason`. `error` is reserved for **harness** problems; an exception raised by the engine's own parser is a parse outcome and is judged by the checks.
+A case's status is the worst over its checks: `fail` > `error` > `soft_pass` > `pass`. An `unsupported` case has no scored replay. The adapter records a `reason`, such as a missing parser configuration, an unavailable template, or a replay assumption it cannot honor. `error` is reserved for **harness** problems; an exception raised by the engine's own parser is a parse outcome and is judged by the checks.
 
 Check details (policy of `canitoolcall.checks`):
 
