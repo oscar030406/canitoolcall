@@ -123,7 +123,10 @@ flowchart TB
 - nested and unicode arguments, and a tool with no arguments
 - a forced `tool_choice`
 - a follow-up turn after a tool result
+- a two-request sequence that sends scripted tool results back under the server's own call IDs
 - reasoning followed by a call
+
+One run sends 11 requests per API without streaming and 22 with it (`call-id-roundtrip` sends a second request after its first reply passes). `--no-stream` halves that, and `--api both` doubles it.
 
 Here is example output. It comes from the **mock OpenAI-compatible server in the test suite** (`tests/probe/conftest.py`), not from a real engine, with the mock's "tool-call delta without `index`" quirk turned on for the streaming parallel-calls request so that a failure shows:
 
@@ -141,9 +144,10 @@ unicode-args          pass        pass    pass
 empty-args            pass        pass    pass
 forced-tool-choice    pass        pass    pass
 tool-result-followup  pass        pass    pass
+call-id-roundtrip     pass        pass    pass
 reasoning-then-call   pass        pass    pass
 
-summary: 26 pass, 1 fail, 0 error, 0 skip
+summary: 29 pass, 1 fail, 0 error, 0 skip
 
 problems:
   parallel-calls [stream] fail: tool-call delta without an integer 'index' (clients cannot merge deltas)
@@ -156,6 +160,8 @@ canitoolcall probe --base-url http://localhost:8000/v1 --model M --api both
 ```
 
 **How it judges.** Each built-in scenario checks the exact number of calls, tool names and argument schemas. Weather calls must include the requested cities, ignoring case and surrounding whitespace. The probe also accepts `París`, `東京` and `Lisboa`. The matching English country name or code (`FR`, `JP`, `PT`) can follow a comma or appear in parentheses, as in `Paris, FR`, `Tokyo (Japan)` or `Lisbon (Portugal)`. Paris also accepts `Île-de-France` before the country. The `parallel-calls` scenario accepts Paris and Tokyo in either order. Two calls for Paris count as a scenario `fail`. For mismatches, the probe quotes short values. With an API key or long values, it shows how many matched. A request error such as HTTP 503 counts as `error` and skips the comparison.
+
+**Call IDs.** `tool-result-followup` replays a canned conversation with a fixed ID. `call-id-roundtrip` instead asks for the weather in Paris and Tokyo, judged like `parallel-calls`. Every returned call must carry an ID (`id` in chat, `call_id` in the Responses API), and the IDs must be distinct. The probe then sends the conversation back with one fixed result string per city under the IDs it received and expects a content answer without another call. It never runs a tool the model asks for. If the first reply fails, or its IDs are missing or repeated, the scenario fails and the second request is not sent. A rejected second request, such as HTTP 400 for an unknown `tool_call_id`, counts as `error`. The structural match for this scenario compares the first replies.
 
 **Structural match** compares tool names and top-level argument keys in call order, plus the presence of content and reasoning. Two responses with different values can pass this column even when a scenario fails. JSON keeps the `stream_equals_nonstream` check ID and labels these rows with `"comparison": "structural"`.
 
@@ -367,7 +373,7 @@ The lookup tools read the published `matrix.json`, or the file or URL you start 
 
 **Lookup only.** If `canitoolcall mcp --help` lists `--lookup-only`, append it to the server command or the JSON `args` array above. This exposes only `lookup`, `list_families` and `list_engines`. The server omits `probe` entirely, even for localhost. Leave out both probe permission flags. The default matrix still uses the network. To read a local copy, run `canitoolcall mcp --lookup-only --matrix ./matrix.json`.
 
-By default, `probe` sends the scripted requests (9 scenarios, each non-streaming and streaming) to the `base_url` the caller gives it, so **the operator decides where it may go, when the server starts**, and the tool description says it sends requests. Flags:
+By default, `probe` sends the scripted requests (10 scenarios, 11 requests because `call-id-roundtrip` sends a follow-up, each non-streaming and streaming) to the `base_url` the caller gives it, so **the operator decides where it may go, when the server starts**, and the tool description says it sends requests. Flags:
 
 - Default: only loopback (`127.0.0.0/8`, `::1`, `localhost`) is reachable and no API key is ever sent.
 - `--allow-base-url URL` (repeatable): a base URL the tool may also target, as a prefix: the same scheme, host and port, and that path or any path below it (whole segments, so `/v1` covers `/v1/x` but not `/v10`).

@@ -305,7 +305,9 @@ Each row identifies a built-in `scenario_id`, an `api` (`chat` or `responses`), 
 together are unique. For the current scenario list and validation, see
 [`summary_report`](../src/canitoolcall/probe_summary.py).
 
-A `scenario` row judges one request. A `stream_equals_nonstream` row has `stream: true`
+A `scenario` row judges one request, except `call-id-roundtrip`, which judges a
+two-request sequence: the first reply's call IDs, then the reply to scripted
+results sent back under those IDs. Its comparison uses the first replies. A `stream_equals_nonstream` row has `stream: true`
 and compares the structure of the two replies. It adds one check without sending
 another request. A structural match can pass when a value is wrong. Request errors
 count as `error` and skip the comparison. Warnings do not change counts. The Action

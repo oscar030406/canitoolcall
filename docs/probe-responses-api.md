@@ -39,7 +39,7 @@ Everything below was checked on 2026-11-19 against:
 
 | Chat Completions (`--api chat`) | Responses (`--api responses`) |
 |---|---|
-| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenario, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
+| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenarios, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
 | `tools: [{type: "function", function: {name, description, parameters}}]` | `tools: [{type: "function", name, description, parameters}]` |
 | `tool_choice: {type: "function", function: {name}}` | `tool_choice: {type: "function", name}` |
 | `parallel_tool_calls`, `temperature: 0`, `stream` | the same fields |
@@ -58,6 +58,22 @@ call without a `call_id`. The reference marks `call_id` as required, and a
 `function_call_output` can only refer to a call by its `call_id`. (In chat, a
 missing `id` is only a warning.) A `status` other than `completed` is a warning.
 An `error` object with no output is reported as an error.
+
+## Follow-up with the received call IDs
+
+`call-id-roundtrip` sends two requests per mode. The first asks for two
+`get_weather` calls (Paris and Tokyo) and is judged like `parallel-calls`. Each
+returned `function_call` must have a `call_id`, and the two must differ. The
+second request repeats the `input`, adds each received call as a
+`function_call` item with its `call_id`, `name` and `arguments` unchanged, and
+adds a `function_call_output` with a fixed result string for that city under the
+same `call_id`. Its reply must answer in content without another call. The probe
+never runs a tool. Chat sends the same sequence as an assistant message with
+`tool_calls` and one `role: "tool"` message per `tool_call_id`.
+
+If the first reply fails, or a call ID is missing or repeated, the second
+request is not sent. If the server rejects the second request, the row is an
+`error`. The structural comparison for this scenario uses the first replies.
 
 ## Streaming response
 

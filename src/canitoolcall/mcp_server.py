@@ -415,9 +415,10 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         timeout_s: float = 60.0,
         concurrency: int = 4,
     ) -> dict[str, Any]:
-        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 9 built-in scripted
-        chat/completions calls with tool definitions (twice each when `stream` is true) to the
-        OpenAI-compatible server at `base_url` (e.g. http://localhost:8000/v1) using `model`.
+        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 10 built-in scripted
+        scenarios as chat/completions calls with tool definitions, 11 requests because call-id-roundtrip
+        sends inert scripted tool results back in a second request (twice that when `stream` is true),
+        to the OpenAI-compatible server at `base_url` (e.g. http://localhost:8000/v1) using `model`.
         Only call it for an endpoint the user named. The server's operator decides which targets are
         reachable (loopback by default); anything else is refused. `api_key_env` is the NAME of an
         environment variable the operator bound to exactly this `base_url`; it is sent only as the
