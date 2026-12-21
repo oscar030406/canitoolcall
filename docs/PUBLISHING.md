@@ -228,7 +228,7 @@ The last command must list the server at `$VERSION`. More background is in [MCP 
 
 - Leave `__version__` and the `action.yml` default at `$VERSION` on `main` until the next release commit. Don't bump to a `.dev0` version. A test requires the two to match. On pushes to `main` that touch the paths `action-selftest` watches (`action.yml`, the probe sources and others), it installs that version from PyPI, so a `.dev0` default would fail.
 - `CHANGELOG.md` already has an empty `## [Unreleased]` for the next changes.
-- Update the "Now" section of `WISHLIST.md` to say what shipped.
+- Update `WISHLIST.md` to say what shipped.
 
 ## Rollback
 
