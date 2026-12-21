@@ -27,6 +27,7 @@ import tempfile
 import time
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, ClassVar
 
 from canitoolcall.adapters.base import (
@@ -65,6 +66,8 @@ class ReplayEngine:
         self.updates: list[list[int]] = []
         self.stop_token: int | None = None
         """Sent as the last update, with finish reason ``stop``; ``None`` finishes with ``length``."""
+        self.error: Exception | None = None
+        """What this endpoint raised. The server reports it as a 500, like a parser error."""
         self._server = grpc.server(ThreadPoolExecutor(max_workers=4))
         generate = grpc.unary_stream_rpc_method_handler(
             self._generate,
@@ -78,6 +81,13 @@ class ReplayEngine:
         self._server.start()
 
     def _generate(self, request: Any, context: Any) -> Iterator[Any]:
+        try:
+            yield from self._replay(request)
+        except Exception as e:
+            self.error = e
+            raise
+
+    def _replay(self, request: Any) -> Iterator[Any]:
         pb, prompt = self._pb, request.token_ids.ids
         yield pb.GenerateResponse(prompt_info=pb.PromptInfo(num_prompt_tokens=len(prompt), token_ids=prompt))
         stop = [] if self.stop_token is None else [[self.stop_token]]
@@ -99,19 +109,19 @@ class Frontend:
     """One ``vllm-rs serve`` process."""
 
     def __init__(self, argv: list[str]) -> None:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self._port = int(s.getsockname()[1])
-        self._log = tempfile.TemporaryFile("w+")  # noqa: SIM115
+        self._dir = tempfile.TemporaryDirectory(prefix="vllm-rs-")
+        self._socket = f"{self._dir.name}/http.sock"
+        log = Path(self._dir.name, "log")
         # setpriv: the runner kills a worker that hangs, and the server must not outlive it.
-        argv = ["setpriv", "--pdeathsig", "KILL", *argv, "--port", str(self._port)]
-        self._proc = subprocess.Popen(argv, stdout=self._log, stderr=subprocess.STDOUT)
+        argv = ["setpriv", "--pdeathsig", "KILL", *argv, "--uds", self._socket]
+        with log.open("w") as f:
+            self._proc = subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + STARTUP_TIMEOUT_SECS
         while not self._ready():
             if self._proc.poll() is not None or time.monotonic() > deadline:
+                tail = log.read_text(errors="replace")[-800:]
                 self.close()
-                self._log.seek(0)
-                raise RuntimeError(f"vllm-rs did not start: {self._log.read()[-800:]}")
+                raise RuntimeError(f"vllm-rs did not start: {tail}")
             time.sleep(0.05)
 
     def _ready(self) -> bool:
@@ -121,17 +131,23 @@ class Frontend:
             return False
 
     def request(self, method: str, path: str, body: Any = None) -> tuple[int, str]:
-        conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=60)
+        conn = http.client.HTTPConnection("localhost")
+        conn.sock = socket.socket(socket.AF_UNIX)
+        conn.sock.settimeout(60)
         try:
-            conn.request(method, path, json.dumps(body), {"Content-Type": "application/json"})
+            conn.sock.connect(self._socket)
+            data = None if body is None else json.dumps(body)
+            conn.request(method, path, data, {"Content-Type": "application/json"})
             response = conn.getresponse()
             return response.status, response.read().decode()
         finally:
             conn.close()
 
     def close(self) -> None:
+        """Stop the server and delete its files. Safe to call twice."""
         self._proc.kill()
         self._proc.wait()
+        self._dir.cleanup()
 
 
 class VllmRustAdapter(Adapter):
@@ -188,10 +204,19 @@ class VllmRustAdapter(Adapter):
     def _stop_token(raw: ReplayInput, frontend: Frontend) -> int | None:
         if raw.finished_by_length or raw.text.endswith("<|end|>"):  # <|end|> closes a Harmony message, not the turn
             return None
-        token = harmony_stop_token(raw.text) if raw.family == "gpt-oss" else raw.stop_tokens[0]
-        _, reply = frontend.request("POST", "/tokenize", {"prompt": token, "add_special_tokens": False})
-        (token_id,) = json.loads(reply)["tokens"]
-        return int(token_id)
+        if raw.family == "gpt-oss":
+            token = harmony_stop_token(raw.text)
+        elif raw.stop_tokens:
+            token = raw.stop_tokens[0]
+        else:
+            raise ValueError(f"no stop token known for {raw.model}: add stop_tokens to its reference model")
+        status, reply = frontend.request("POST", "/tokenize", {"prompt": token, "add_special_tokens": False})
+        if status != 200:
+            raise RuntimeError(f"cannot tokenize stop token {token!r}: HTTP {status}: {reply[:300]}")
+        ids = json.loads(reply)["tokens"]
+        if len(ids) != 1:
+            raise ValueError(f"stop token {token!r} is not one token for {raw.model}: {ids}")
+        return int(ids[0])
 
     def parser_config(self, raw: ReplayInput) -> dict[str, Any]:
         _, frontend = self._serve(raw)
@@ -210,10 +235,13 @@ class VllmRustAdapter(Adapter):
     def _chat(
         self, raw: ReplayInput, updates: Sequence[Sequence[int]], tools: Sequence[ToolSpec], stream: bool
     ) -> tuple[int, str]:
-        """Status and body. A parser error is a 500; any other error status is a harness problem."""
+        """Status and body. A parser error is a 500; any other failure is a harness problem and raises."""
         engine, frontend = self._serve(raw)
         engine.updates = [list(ids) for ids in updates]
         engine.stop_token = self._stop_token(raw, frontend)
+        engine.error = None
+        if not engine.updates and engine.stop_token is None:
+            raise ValueError("nothing to replay: no output tokens and no stop token")
         body: dict[str, Any] = {
             "messages": [{"role": "user", "content": PLACEHOLDER_USER_MESSAGE}],
             "chat_template_kwargs": chat_template_kwargs_for(raw.thinking),
@@ -222,6 +250,8 @@ class VllmRustAdapter(Adapter):
         if tools:
             body |= {"tools": list(tools), "tool_choice": "auto"}
         status, text = frontend.request("POST", "/v1/chat/completions", body)
+        if engine.error is not None:
+            raise RuntimeError("the replay engine failed") from engine.error
         if status not in (200, 500):
             raise RuntimeError(f"HTTP {status}: {text[:300]}")
         return status, text

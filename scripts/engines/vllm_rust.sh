@@ -10,6 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="$ROOT/.venvs/vllm_rust/bin/python"
 VLLM_VERSION=0.35.0
 VLLM_COMMIT=4cc0dd4cb95e7cbe783e2532778520cfda95b914  # tag v0.35.0, for the .proto the binary was built from
+PROTO_SHA256=d26377bd8e33861c4bb83ed0abf94dd7ddd1cf2c9a45f244d0ceebb73a4b8f5b
 
 uv venv -q --allow-existing -p 3.12 "$ROOT/.venvs/vllm_rust"
 uv pip install -q -p "$PY" --no-deps --require-hashes -r - <<EOF
@@ -23,6 +24,7 @@ PROTO="$(mktemp -d)"
 trap 'rm -rf "$PROTO"' EXIT
 curl -fsSL --retry 3 -o "$PROTO/inference.proto" \
   "https://raw.githubusercontent.com/vllm-project/vllm/$VLLM_COMMIT/rust/proto/inference.proto"
+echo "$PROTO_SHA256  $PROTO/inference.proto" | sha256sum -c --quiet -
 SITE="$("$PY" -c 'import site; print(site.getsitepackages()[0])')"
 "$PY" -m grpc_tools.protoc -I "$PROTO" --python_out="$SITE" inference.proto
 
