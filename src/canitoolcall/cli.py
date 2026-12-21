@@ -230,10 +230,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _engine_arg(value: str) -> str:
-    from canitoolcall.adapters import ENGINES, is_adapter_spec
+    from canitoolcall.adapters import ENGINES, engine_name, is_adapter_spec
 
-    if value in ENGINES or is_adapter_spec(value):
+    if is_adapter_spec(value):
         return value
+    if name := engine_name(value):
+        return name
     raise argparse.ArgumentTypeError(f"unknown engine {value!r} (choose from {', '.join(sorted(ENGINES))})")
 
 
