@@ -387,7 +387,9 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
-        page_scope describes the linked page, which can be broader on older matrices."""
+        page_scope describes the linked page, which can be broader on older matrices.
+        unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
+        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)

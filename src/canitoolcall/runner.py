@@ -430,7 +430,8 @@ def evaluate(
     from canitoolcall.checks import case_status, run_checks
 
     if not reply.get("supported", False):
-        return CaseResult(fixture.id, fixture.family, Status.UNSUPPORTED, reason=reply.get("reason"))
+        code = reply.get("reason_code")
+        return CaseResult(fixture.id, fixture.family, Status.UNSUPPORTED, reason=reply.get("reason"), reason_code=code)
     obs = _observation(reply, synthetic)
     try:
         rows = tuple(run_checks(fixture, family, obs))

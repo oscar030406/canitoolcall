@@ -524,7 +524,7 @@ def test_matrix_json_validates_against_schema(tmp_path: Path, sample_fixtures_di
     jsonschema.Draft202012Validator.check_schema(schema)
     data = json.loads(_built_matrix_json(tmp_path, sample_fixtures_dir).read_text(encoding="utf-8"))
     jsonschema.validate(data, schema)
-    assert data["schema_version"] == "1.3"
+    assert data["schema_version"] == "1.4"
     assert "qwen3-hermes" in data["family_info"]
 
 
@@ -874,6 +874,7 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
             "status": "pass",
             "counts": passed,
             "pass_rate": 1.0,
+            "unsupported_reasons": [],
             "evidence": {
                 "basis": basis,
                 "reference_models": ["org/A"],
@@ -886,9 +887,18 @@ def test_matrix_json_has_per_model_counts_from_fixture_models() -> None:
         "status": "unsupported",
         "counts": skipped,
         "pass_rate": None,
+        # A reason without a recorded code that is not a known legacy message stays unknown.
+        "unsupported_reasons": [{"code": "unknown", "reason": "no parser", "count": 2}],
         "evidence": {"basis": "unscored", "reference_models": ["org/B"], "direct": skipped, "shared": empty},
     }
-    # Older documents remain valid without a model page, digest flag or evidence.
+    assert fam["unsupported_reasons"] == fam["models"]["org/B"]["unsupported_reasons"]
+    # Older documents remain valid without unsupported reasons, a model page, digest flag or evidence.
+    data["schema_version"] = "1.3"
+    for c in data["cells"]:
+        del c["unsupported_reasons"]
+        for row in c.get("models", {}).values():
+            del row["unsupported_reasons"]
+    jsonschema.validate(data, schema)
     data["schema_version"] = "1.2"
     for row in fam["models"].values():
         del row["page"]

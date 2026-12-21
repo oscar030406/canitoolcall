@@ -145,7 +145,7 @@ For each fixture and engine, the runner produces one non-streaming parse and one
 | `arguments_schema` | every call's arguments validate against the tool's `parameters` schema, and the name is one of the offered tools |
 | `parallel_order` | the number of calls and their order of names match `expected` |
 
-A case's status is the worst over its checks: `fail` > `error` > `soft_pass` > `pass`. It is `unsupported` when the adapter has no parser configuration for the family or model, and the case then records the adapter's `reason`. `error` is reserved for **harness** problems; an exception raised by the engine's own parser is a parse outcome and is judged by the checks.
+A case's status is the worst over its checks: `fail` > `error` > `soft_pass` > `pass`. It is `unsupported` when the adapter has no parser configuration for the family or model, and the case then records the adapter's `reason` and `reason_code` (see below). `error` is reserved for **harness** problems; an exception raised by the engine's own parser is a parse outcome and is judged by the checks.
 
 Check details (policy of `canitoolcall.checks`):
 
@@ -158,6 +158,20 @@ Check details (policy of `canitoolcall.checks`):
 - **`arguments_schema`.** A call whose arguments equal the expected arguments passes even if they violate the schema: the model emitted them, and the engine returned them faithfully. An invalid tool schema is a fixture problem and gives `error`.
 - **Synthetic streams** get rows like any other stream, but those rows never count toward the case status, and `split_invariance` leaves them out. `char:<seed>` is always synthetic. Multi-token strategies (`one`, `special`, `rand:<seed>:<max>` with `max` > 1) are synthetic for engines whose server emits one event per generated token (llama-server, Ollama, transformers `serve`; the adapter's `tokens_per_step = "one"`), because no user of those engines can receive such a delta. The results file lists them in `run.synthetic_strategies`.
 - **Skipped strategies.** When the worker cannot run a requested strategy for a case, the case lists it in `skipped_strategies` with the reason. Examples: `special` when the adapter doesn't expose special token ids, and `char:*` when the adapter has no text-delta path.
+
+### Unsupported reason codes
+
+An `unsupported` case keeps the adapter's free-text `reason` verbatim and adds a `reason_code`, which the adapter states in `Support(False, reason, code)`:
+
+| Code | Meaning | Example (2026-12-17 snapshot) |
+|---|---|---|
+| `missing_parser` | The engine at the pin has no parser for this format or model. | mlx-lm 0.32.2 has no tool parser for the deepseek format. |
+| `unmapped_route` | The engine serves it, but this suite's adapter does not map or replay that route yet. | Ollama serves Llama through a Go template with the legacy tools parser, which the adapter does not cover. |
+| `unavailable_assets` | An asset the replay needs, such as a chat template or a vocab GGUF, is unavailable. | llama.cpp has no authoritative Llama 4 chat template to derive its parser from. |
+| `unsupported_assumption` | The adapter does not implement the fixture's replay conditions (`assumes`, `finish`). | `stop_token_ignored` on the two gpt-oss sequences that continue after `<|call|>`. |
+| `unknown` | No code is known. | An adapter that states no code. |
+
+Reports written before codes existed have no `reason_code`. Readers classify only the exact messages adapters wrote then (`canitoolcall.results.legacy_reason_code`) and treat everything else, and any code they do not recognize, as `unknown`. They never guess from similar text.
 
 ## Chunking strategies
 
@@ -198,12 +212,12 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.3"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.4"` |
 | `canitoolcall_version` | version of the tool that built it |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
 | `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at` |
-| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
+| `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
 
@@ -242,10 +256,17 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 |---|---|
 | `scope` | `model` means the counts belong to that repository. A `family` fallback gives no verdict on the requested model. |
 | `evidence` | The model's evidence object, or `null` for family results and older rows without an evidence breakdown. |
+| `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
+
+### Unsupported reasons (1.4)
+
+Cells and model rows list `unsupported_reasons`: `[{code, reason, count}]`, one entry per distinct code and recorded reason, most frequent first. The counts add up to `counts.unsupported`, and the list is empty when nothing was unsupported. `reason` is exactly what the results file recorded. Codes are those of [unsupported reason codes](#unsupported-reason-codes); results files without codes are classified as described there.
+
+In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons` for its scope. A code this version does not know becomes `unknown`. An older matrix without the field gives one `{"code": "unknown", "reason": null, "count": N}` entry when it has N unsupported cases.
 
 ## `badges/`
 

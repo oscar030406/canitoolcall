@@ -344,7 +344,8 @@ class LlamaCppAdapter(Adapter):
 
     def supports(self, family: str, model: str) -> Support:
         if family not in FAMILIES:
-            return Support(False, f"no llama.cpp configuration for family {family!r}")
+            # llama.cpp derives a parser from any chat template; the adapter has no entry for this family.
+            return Support(False, f"no llama.cpp configuration for family {family!r}", "unmapped_route")
         if family == "llama" and "Llama-4" in model:
             # llama.cpp derives its parser from the chat template. The only ungated Llama 4
             # tokenizer (the fixtures' pin) ships a chat template that is not Meta's, and
@@ -353,6 +354,7 @@ class LlamaCppAdapter(Adapter):
                 False,
                 "no authoritative Llama 4 chat template: meta-llama repos are gated and the ungated "
                 "mirror's template is not Meta's; llama.cpp derives its parser from the template",
+                "unavailable_assets",
             )
         err = self.gguf_dir / f"{gguf_stem(model)}.vocab.error.json"
         if err.is_file():
@@ -362,7 +364,8 @@ class LlamaCppAdapter(Adapter):
                 info = {}
             if info.get("stage") == "convert":
                 first = str(info.get("error", "")).strip().splitlines()[-1:] or ["unknown error"]
-                return Support(False, f"llama.cpp convert_hf_to_gguf.py cannot convert {model}: {first[0]}")
+                reason = f"llama.cpp convert_hf_to_gguf.py cannot convert {model}: {first[0]}"
+                return Support(False, reason, "unavailable_assets")  # no vocab GGUF
         return Support(True)
 
     def _vocab(self, raw: ReplayInput) -> _Vocab:

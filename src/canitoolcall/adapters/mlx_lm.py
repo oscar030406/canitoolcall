@@ -314,19 +314,22 @@ class MlxLmAdapter(Adapter):
                 False,
                 f"mlx-lm 0.32.2 infers no tool parser for {model}: the repo ships no HF chat template "
                 "(mlx_lm.tokenizer_utils._infer_tool_parser), so mlx_lm.server returns calls as content",
+                "missing_parser",
             )
         if models is None:
             if family in NOT_WIRED:
-                return Support(False, NOT_WIRED[family])
+                return Support(False, NOT_WIRED[family], "unmapped_route")
             return Support(
                 False,
                 f"mlx-lm 0.32.2 has no tool parser for the {family} format "
                 "(mlx_lm/tool_parsers/; none is selected for its reference models)",
+                "missing_parser",
             )
         return Support(
             False,
             f"{model} is not a reference model whose mlx-lm parser was verified "
             f"(verified: {', '.join(sorted(models))})",
+            "unmapped_route",
         )
 
     # -- loading -------------------------------------------------------------

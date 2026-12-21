@@ -222,11 +222,13 @@ class TransformersAdapter(Adapter):
                 False,
                 f"no Hub repo of family {family!r} ships a response_template in {TEMPLATE_FILE} "
                 "(transformers only parses with a repo-shipped template)",
+                "missing_parser",
             )
         if model not in repos:
             return Support(
                 False,
                 f"{model} is not a repo verified to ship a response_template (verified: {', '.join(sorted(repos))})",
+                "unmapped_route",
             )
         return Support(True)
 

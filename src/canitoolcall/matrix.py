@@ -128,6 +128,16 @@ def _empty_counts() -> dict[str, int]:
     return {s.value: 0 for s in Status}
 
 
+def unsupported_reasons(cases: Iterable[CaseResult]) -> list[dict[str, Any]]:
+    """Unsupported cases grouped by reason code and raw reason, most frequent first."""
+    groups: dict[tuple[str, str | None], int] = {}
+    for case in cases:
+        if (code := case.unsupported_code()) is not None:
+            groups[(code, case.reason)] = groups.get((code, case.reason), 0) + 1
+    rows = sorted(groups.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1] or ""))
+    return [{"code": code, "reason": reason, "count": n} for (code, reason), n in rows]
+
+
 @dataclass(frozen=True)
 class CheckStats:
     """How one check fared over a set of cases (worst status over realistic strategies per case)."""
@@ -384,6 +394,7 @@ class CaseView:
     parser_config_json: str | None
     harness_error: str | None
     reason: str | None
+    reason_code: str | None
     skipped: Mapping[str, str]
     repro: str
     fixture: FixtureContext | None
@@ -560,6 +571,7 @@ def case_view(
         parser_config_json=_pretty(dict(case.parser_config)) if case.parser_config is not None else None,
         harness_error=case.harness_error,
         reason=case.reason,
+        reason_code=case.unsupported_code(),
         skipped=dict(case.skipped_strategies),
         repro=repro_command(case, engine, source, synthetic),
         fixture=_fixture_context(fx, fixtures_dir) if fx is not None else None,
@@ -690,7 +702,7 @@ def _environment(templates_dir: Path) -> jinja2.Environment:
     return env
 
 
-MATRIX_SCHEMA_VERSION = "1.3"
+MATRIX_SCHEMA_VERSION = "1.4"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
@@ -744,6 +756,7 @@ def _per_model(cell: Cell, fixture_models: Mapping[str, Sequence[str]]) -> dict[
             "status": (worst_status(supported) if supported else Status.UNSUPPORTED).value,
             "counts": counts,
             "pass_rate": counts[Status.PASS.value] / total if total else None,
+            "unsupported_reasons": unsupported_reasons(cases),
             "evidence": {
                 "basis": _evidence_basis(direct, shared),
                 "reference_models": sorted(references),
@@ -800,6 +813,7 @@ def matrix_json(
                 "pass_rate": c.pass_rate,
                 "stress_failures": c.stress_failures,
                 "checks": {k.check: dict(k.counts) for k in c.checks},
+                "unsupported_reasons": unsupported_reasons(c.cases),
                 "run_at": c.run_at,
                 "page": cell_path(c.engine, c.engine_version, c.family),
                 **attribution(c),

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Unsupported cases say why (E05). Each adapter states a reason code with its reason: `missing_parser`, `unmapped_route`, `unavailable_assets` or `unsupported_assumption`, and `unknown` when it gives none. Results files record it as `reason_code` next to the unchanged `reason`. `matrix.json` schema 1.4 adds `unsupported_reasons` (code, raw reason and count) to cells and model rows, cell and model pages show the code, and CLI and MCP `lookup` return and print it. Reports written before codes existed still load: only the adapters' exact earlier messages are classified, so all 1,179 unsupported cases in the 2026-12-17 snapshot get a code, and any other text stays `unknown`. A lookup on a pre-1.4 matrix reports its unsupported cases as `unknown`. See [unsupported reason codes](spec/README.md#unsupported-reason-codes).
 - Search verified model results by engine pin and scenario. Share a selection link, inspect the failing fixture or browse the static directory without JavaScript.
 - [December 17 snapshot](results/2026-12-17/README.md) with six engine reports, checksums and reproduction instructions.
 - [Lookup-only client setup](docs/agent-clients.md) for Codex and Claude Code, ten local MCP checks and [staged Registry metadata](docs/mcp-registry.md).

@@ -43,7 +43,7 @@ from typing import Any, ClassVar
 
 from canitoolcall.chunking import TokensPerStep
 from canitoolcall.fixtures import Family, Finish, Fixture, TokenizerPin, validate_replay_conditions
-from canitoolcall.results import ParseResult
+from canitoolcall.results import ParseResult, ReasonCode
 
 ToolSpec = Mapping[str, Any]
 """An OpenAI-format tool: ``{"type": "function", "function": {...}}``."""
@@ -184,6 +184,8 @@ class Support:
 
     supported: bool
     reason: str | None = None
+    code: ReasonCode | None = None
+    """Why not, as a :data:`~canitoolcall.results.REASON_CODES` entry. Reported as ``unknown`` when unset."""
 
     def __bool__(self) -> bool:
         return self.supported
@@ -248,9 +250,12 @@ class Adapter(abc.ABC):
         if not supported:
             return supported
         if raw.assumes:
-            return Support(False, "replay assumption not implemented: " + ", ".join(raw.assumes))
+            reason = "replay assumption not implemented: " + ", ".join(raw.assumes)
+            return Support(False, reason, "unsupported_assumption")
         if raw.finish is not None:
-            return Support(False, "explicit finish metadata is not implemented by this adapter")
+            return Support(
+                False, "explicit finish metadata is not implemented by this adapter", "unsupported_assumption"
+            )
         return supported
 
     @abc.abstractmethod

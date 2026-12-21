@@ -107,7 +107,14 @@ def test_worker_protocol(sample_fixtures_dir: Path) -> None:
     assert set(ok["streams"]) == {"one", "token"}  # char:* is skipped by the worker
     assert ok["streams"]["one"]["content"] == "1 chunks"
     assert ok["parser_config"] == {"model": "Qwen/Qwen3-0.6B"}
-    assert unsup == {"ok": True, "fixture_id": "glm/x", "supported": False, "reason": "no parser"}
+    # The echo adapter states no code, so the worker reports it as unknown rather than guessing one.
+    assert unsup == {
+        "ok": True,
+        "fixture_id": "glm/x",
+        "supported": False,
+        "reason": "no parser",
+        "reason_code": "unknown",
+    }
     assert not bogus["ok"]
     assert bye == {"ok": True}
 

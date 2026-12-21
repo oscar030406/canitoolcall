@@ -17,7 +17,8 @@ logging. Protocol (version 1):
     -> ``{"ok": true, "fixture_id": str, "supported": bool, "reason": str|null,
     "parser_config": {...}, "nonstream": <ParseResult>, "streams": {id: <ParseResult>},
     "skipped": {id: reason}}``
-    (``nonstream``/``streams``/``parser_config``/``skipped`` omitted when unsupported)
+    (``nonstream``/``streams``/``parser_config``/``skipped`` omitted when unsupported;
+    an unsupported reply adds ``"reason_code"``, ``"unknown"`` if the adapter gave none)
 
 ``{"op": "shutdown"}``
     -> ``{"ok": true}`` then exit 0.
@@ -83,7 +84,8 @@ def replay(
         # An override can narrow support, but cannot widen an existing refusal.
         sup = adapter.supports_replay(raw)
     if not sup:
-        return {"ok": True, "fixture_id": fixture.id, "supported": False, "reason": sup.reason}
+        code = sup.code or "unknown"
+        return {"ok": True, "fixture_id": fixture.id, "supported": False, "reason": sup.reason, "reason_code": code}
     tools = list(fixture.tools)
     units = adapter.units(raw)
     special: Collection[int] | None = None
