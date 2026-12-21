@@ -1019,6 +1019,7 @@ def render_site(
     """
     from canitoolcall.badges import cell_snippets, model_snippet, write_badges  # badges -> lookup -> matrix
     from canitoolcall.breakdowns import model_breakdown
+    from canitoolcall.mismatch import issue_url, pin
 
     base_url = _site_base_url(site_url)
     templates_dir = templates_dir or default_templates_dir()
@@ -1099,6 +1100,24 @@ def render_site(
         order = {Status.FAIL: 0, Status.ERROR: 1, Status.SOFT_PASS: 2, Status.UNSUPPORTED: 3, Status.PASS: 4}
         views.sort(key=lambda v: (order[v.status], v.fixture_id))
         rel = cell_path(cell.engine, cell.engine_version, cell.family)
+        commit = cell_run.engine.commit
+        facts = {
+            "family": cell.family,
+            "engine": cell.engine,
+            "pin": pin(cell.engine_version, commit),
+            "run_date": _date(cell.run_at),
+        }
+        page_ref = f"{base_url or ''}{rel}"
+        mismatch_urls = {
+            v.fixture_id: issue_url(
+                **facts,
+                fixture=v.fixture_id,
+                status=STATUS_LABELS[v.status.value],
+                scope="fixture",
+                page=f"{page_ref}#{v.anchor}",
+            )
+            for v in views
+        }
         page = out_dir / rel
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(
@@ -1116,6 +1135,7 @@ def render_site(
                 have_corpus=bool(corpus.fixtures),
                 badges=cell_snippets(matrix, cell, base_url),
                 page_url=f"{base_url}{rel}" if base_url else None,
+                mismatch_urls=mismatch_urls,
                 **common,
             ),
             encoding="utf-8",
@@ -1131,6 +1151,25 @@ def render_site(
                 raise ValueError(f"unexpected symlink in model page path: {row['page']}")
             model_pages.add(path)
             path.parent.mkdir(parents=True, exist_ok=True)
+            model_ref = f"{base_url or ''}{row['page']}"
+            model_urls = {
+                v.fixture_id: issue_url(
+                    **facts,
+                    fixture=v.fixture_id,
+                    model=model,
+                    status=STATUS_LABELS[v.status.value],
+                    scope=_fixture_scope(model, fixture_models[v.fixture_id][0]),
+                    page=model_ref,
+                )
+                for v in model_views
+            }
+            model_urls[""] = issue_url(
+                **facts,
+                model=model,
+                status=STATUS_LABELS[row["status"]],
+                scope=f"model, {row['evidence']['basis']} evidence",
+                page=model_ref,
+            )
             path.write_text(
                 _MODEL_MARKER
                 + "\n"
@@ -1146,6 +1185,7 @@ def render_site(
                     fixture_models=fixture_models,
                     badge_snippet=model_snippet(matrix, cell, model, base_url),
                     page_url=f"{base_url}{row['page']}" if base_url else None,
+                    mismatch_urls=model_urls,
                     **common,
                 ),
                 encoding="utf-8",
@@ -1174,6 +1214,11 @@ def render_site(
         pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
     return index
+
+
+def _fixture_scope(model: str, reference: str) -> str:
+    """Evidence basis of one fixture for ``model``, as the model page shows it."""
+    return "fixture, direct" if model == reference else f"fixture, shared format (reference {reference})"
 
 
 def _site_base_url(site_url: str | None) -> str | None:

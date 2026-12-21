@@ -1363,3 +1363,68 @@ def test_cli_matrix_site_url(tmp_path: Path) -> None:
     )
     assert (out / "sitemap.xml").is_file()
     assert main(["matrix", "--results", str(results), "--out", str(out), "--site-url", "nope"]) == EXIT_ERROR
+
+
+def _report_links(page: Path) -> list[dict[str, str]]:
+    from urllib.parse import parse_qs, urlsplit
+
+    from canitoolcall.mismatch import PARAMS
+
+    links = []
+    for tag, attrs in _parse(page).tags:
+        href = attrs.get("href") or ""
+        if tag == "a" and href.startswith("https://github.com/redd34/canitoolcall/issues/new?"):
+            query = parse_qs(urlsplit(href).query, strict_parsing=True)
+            assert set(query) <= PARAMS and attrs.get("rel") == "nofollow"
+            links.append({k: v[0] for k, v in query.items()})
+    return links
+
+
+def test_report_links_carry_only_public_facts(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    out = tmp_path / "site"
+    base = "https://example.org/p/"
+    render_site(_write(tmp_path, [run]), out, fixtures_dir=sample_fixtures_dir, site_url=base)
+    rel = cell_path("vllm", "0.30.0", "qwen3-hermes")
+    facts = {
+        "template": "result_mismatch.yml",
+        "title": f"[mismatch] {SAMPLE_ID} on vllm 0.30.0 (abc123def4567890)",
+        "fixture": SAMPLE_ID,
+        "family": "qwen3-hermes",
+        "engine": "vllm",
+        "pin": "0.30.0 (abc123def4567890)",
+        "run_date": "2026-09-25",
+        "status": "fail",
+    }
+    cell_page = out / rel
+    assert _report_links(cell_page) == [{**facts, "scope": "fixture", "page": f"{base}{rel}#{anchor_for(SAMPLE_ID)}"}]
+    html = cell_page.read_text(encoding="utf-8")
+    assert f'Report a mismatch<span class="sr-only"> for {SAMPLE_ID}</span>' in html
+    assert "Nothing is sent until you review the draft" in html
+
+    model = "Qwen/Qwen3-0.6B"
+    model_page = model_path("vllm", "0.30.0", "qwen3-hermes", model)
+    by_model = {**facts, "model": model, "page": base + model_page}
+    links = _report_links(out / model_page)
+    overall = {k: v for k, v in by_model.items() if k != "fixture"}
+    overall.update(title=f"[mismatch] {model} on vllm 0.30.0 (abc123def4567890)", scope="model, direct evidence")
+    assert links == [overall, {**by_model, "scope": "fixture, direct"}]
+    # Nothing from the run beyond those facts: no raw output, observed parse or local path.
+    flat = json.dumps(links)
+    assert "tool_call" not in flat and "get_weather" not in flat and str(tmp_path) not in flat
+
+
+def test_report_links_without_site_url_or_model_pages(tmp_path: Path) -> None:
+    snapshot = Path(__file__).parents[2] / "results" / "2026-11-15"
+    out = tmp_path / "site"
+    render_site(snapshot, out)
+    assert not (out / "models").exists()
+    cells = json.loads((out / "matrix.json").read_text(encoding="utf-8"))["cells"]
+    reported = 0
+    for cell in cells:
+        for link in _report_links(out / cell["page"]):
+            assert link["page"].startswith(cell["page"] + "#f-")
+            assert link["engine"] == cell["engine"] and link["pin"].startswith(cell["engine_version"])
+            reported += 1
+    assert reported

@@ -281,6 +281,7 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
+| `report_url` | A GitHub new-issue link for the [result mismatch form](../.github/ISSUE_TEMPLATE/result_mismatch.yml), prefilled with this row's family, model (if named), engine, version and commit, run date, status and scope. The page link is included only when it is on the published site, never for a local or other matrix location. Opening it sends nothing; the person reviews the draft and submits it, or not. |
 
 At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. When the engine was given as an alias such as `llama.cpp` or `mlx-lm`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers (see the [README](../README.md#faq)).
 
