@@ -25,8 +25,9 @@ you run one, please say how it went on
 - **The base URL** is the API root. The probe appends `/chat/completions` to it
   (a trailing `/` is dropped first), so a root with a path prefix such as
   `/api/v1` or `/v1/openai` is used as written.
-- **It spends your credit.** One run sends 18 requests: 9 scenarios, each
-  without and with streaming. `--no-stream` halves that. The requests set no
+- **It spends your credit.** One run sends 22 requests: 10 scenarios, each
+  without and with streaming, and `call-id-roundtrip` sends a second request
+  in each mode once its first reply passes. `--no-stream` halves that. The requests set no
   `max_tokens`, so the provider's default applies.
 - **Pick a model that supports tool calls.** The model names below are the ones
   each provider's documentation used on 2026-12-11. Catalogs change, so check

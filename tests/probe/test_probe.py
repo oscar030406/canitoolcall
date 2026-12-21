@@ -85,8 +85,9 @@ def test_conforming_server_passes_everything(mock_openai: Any) -> None:
     bad = [(o.scenario_id, o.stream, o.check, o.detail) for o in report.outcomes if o.status != "pass"]
     assert bad == []
     assert all(not o.warnings for o in report.outcomes)
-    assert len(mock_openai.requests) == 2 * n
-    assert sorted(b["stream"] for _, b in mock_openai.requests) == [False] * n + [True] * n
+    sent = n + 1  # call-id-roundtrip sends a follow-up request
+    assert len(mock_openai.requests) == 2 * sent
+    assert sorted(b["stream"] for _, b in mock_openai.requests) == [False] * sent + [True] * sent
     assert {b["model"] for _, b in mock_openai.requests} == {"mock-model"}
     # report order: scenario order, then non-stream, stream, equivalence
     assert [o.scenario_id for o in report.outcomes[:3]] == [BUILTIN_SCENARIOS[0].id] * 3
