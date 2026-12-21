@@ -49,6 +49,16 @@ details. A failed engine job, incomplete reports or a failed site build
 prevents Pages deployment. The public matrix, badges and timestamps stay
 at the last successful deployment. Parser failures count as results.
 
+Each engine job also runs that engine's `@pytest.mark.engine` tests after the
+replay. The job summary gives executed, passed, failed and skipped counts, and
+the artifact holds them in `engine-tests/<engine>.json`. The step fails if a
+test fails or if no test executed, which means the selection or the skip logic
+is broken (read the skip reasons in the summary). During the rollout only the
+`transformers` failure stops publication; for the other engines the step is
+marked failed but the job continues. Reproduce locally with
+`HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>` after the engine's setup
+script.
+
 For an offline dry run, unpack one run's report files into an empty
 `nightly-results/` and check out the same revision. Run the following in
 Bash. Add `--skip mlx_lm` to the validator only if that run supplied

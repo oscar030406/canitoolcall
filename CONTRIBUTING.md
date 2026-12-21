@@ -120,6 +120,8 @@ An adapter counts only if it runs **the engine's own parser code at a pinned ver
    - a fast test of `supports` and `parser_config` that needs no engine
    - `@pytest.mark.engine("<engine>")` tests that replay at least one fixture per supported family through the real worker
 
+   Run only that engine's marked tests, offline, with `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`. The nightly job for the engine runs the same command after setup and prefetch, and fails that step if none of the tests executed, so make sure your marked tests run once the env exists.
+
 Engine exceptions are **outcomes**: catch them and return `ParseResult(exception="Type: msg")`. Raise only for harness problems, which the runner records as `error`.
 
 ## Reporting a parser bug upstream

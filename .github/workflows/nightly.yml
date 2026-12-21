@@ -110,6 +110,24 @@ jobs:
           # 0: everything passed. 1: conformance failures, which are the data this
           # workflow exists to publish. 2: usage or harness error, which fails the job.
           if [ "$code" -gt 1 ]; then exit "$code"; fi
+      # The engine env and HF cache are warm here, so this engine's
+      # @pytest.mark.engine tests (always skipped in ci) run cheaply. Counts go to the
+      # job summary and to engine-tests/<engine>.json in the results artifact (a
+      # subdirectory: the site reads every top-level *.json as a results file).
+      # Zero executed tests fails the step. Rollout pilot: only transformers blocks
+      # publication on a failure here; the others report it and carry on. To make
+      # every engine block, set continue-on-error to false.
+      - name: Run ${{ matrix.engine }} engine tests offline
+        id: engine_tests
+        if: steps.setup.outputs.ready == 'true'
+        continue-on-error: ${{ matrix.engine != 'transformers' }}
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          code=0
+          uv run pytest -q -p no:cacheprovider --engine "$ENGINE" --junitxml="$RUNNER_TEMP/engine-tests.xml" || code=$?
+          uv run python scripts/engine_tests_summary.py --engine "$ENGINE" --junit "$RUNNER_TEMP/engine-tests.xml" \
+            --pytest-exit "$code" --json "nightly-results/engine-tests/$ENGINE.json" --summary "$GITHUB_STEP_SUMMARY"
       - name: Keep reports even after replay failure, or record the platform skip
         id: reports
         if: ${{ !cancelled() && (steps.replay.outcome != 'skipped' || steps.setup.outputs.ready == 'false') }}
@@ -126,6 +144,7 @@ jobs:
             ${{ steps.vocab.outcome == 'failure' && 'vocabulary build' ||
                 steps.prefetch.outcome == 'failure' && 'prefetch' ||
                 steps.replay.outcome == 'failure' && 'replay' ||
+                steps.engine_tests.conclusion == 'failure' && 'engine tests' ||
                 steps.reports.outcome == 'failure' && 'report upload' || 'setup' }}
         run: echo "**$ENGINE** failed during $STAGE. See the job log for details." >> "$GITHUB_STEP_SUMMARY"
 
