@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, legend %}
+{% from "_macros.html" import badge, counts_line, freshness_note, legend %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
 {% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ cell.status.value|replace("_", " ") ~ ", with each failing fixture, its expected parse and a repro command." %}
 {% block title %}{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
@@ -17,6 +17,7 @@
   {% if cell.pass_rate is not none %}<span class="rate">{{ cell.pass_rate|pct }} strict pass</span>{% endif %}
   <span class="counts">{{ counts_line(cell.counts) }}</span>
 </p>
+{{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
 
 {% if models %}
 <section aria-labelledby="models-h">

@@ -19,3 +19,22 @@
   <li>{{ badge("unsupported") }} no scored replay for this fixture or group</li>
 </ul>
 {%- endmacro %}
+
+{% macro freshness_flag(f) -%}
+{% if f and f.status != "fresh" %}<span class="fr fr-{{ f.status }}">{{ f.status }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro freshness_note(engine, f, hours, generated_at) -%}
+{% if f and (f.status != "fresh" or f.last_attempt in ("failed", "withheld")) %}
+<p class="fr-note" role="note">
+{% if f.status == "stale" %}<strong>Stale evidence.</strong> {{ engine }} was last tested on
+<time datetime="{{ f.last_tested_at }}">{{ f.last_tested_at|date }}</time>, more than {{ hours }} hours before this page was built
+(<time datetime="{{ generated_at }}">{{ generated_at|date }}</time>).
+{% elif f.status == "unavailable" %}<strong>No evidence.</strong> {{ engine }} has no published results.
+{% endif %}
+{% if f.last_attempt == "failed" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) failed{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
+{% elif f.last_attempt == "withheld" %}The latest attempt (<time datetime="{{ f.last_attempted_at }}">{{ f.last_attempted_at|date }}</time>) was not published because another engine failed{% if f.last_tested_at %}, so the results shown are from the earlier run{% endif %}.
+{% endif %}
+</p>
+{% endif %}
+{%- endmacro %}

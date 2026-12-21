@@ -221,6 +221,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="absolute URL the site will be published at; adds canonical and preview links and a sitemap.xml",
     )
+    m.add_argument(
+        "--attempts",
+        type=Path,
+        default=None,
+        help=(
+            "the latest nightly attempt (written by scripts/validate_nightly.py --attempt-out): when each engine "
+            "was last attempted and how that went. It never changes when an engine was last tested"
+        ),
+    )
 
     v = sub.add_parser("validate", help="validate fixtures against the spec")
     v.add_argument("paths", nargs="*", type=Path, help="fixture files/dirs (default: the fixtures root)")
@@ -368,13 +377,21 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_matrix(args: argparse.Namespace) -> int:
-    from canitoolcall.matrix import no_results_hint, render_site, results_files
+    from canitoolcall.matrix import load_attempt, no_results_hint, render_site, results_files
 
     if args.results.is_dir() and not results_files(args.results):
         print(f"canitoolcall matrix: {no_results_hint(args.results)}", file=sys.stderr)
         return EXIT_ERROR
     try:
-        index = render_site(args.results, args.out, args.templates, fixtures_dir=args.fixtures, site_url=args.site_url)
+        attempt = load_attempt(args.attempts) if args.attempts is not None else None
+        index = render_site(
+            args.results,
+            args.out,
+            args.templates,
+            fixtures_dir=args.fixtures,
+            site_url=args.site_url,
+            attempt=attempt,
+        )
     except (FileNotFoundError, ValueError) as e:
         print(f"canitoolcall matrix: {e}", file=sys.stderr)
         return EXIT_ERROR

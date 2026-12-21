@@ -12,7 +12,7 @@ Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
 * ``models/<engine>/<version>/<family>/<model>-<hash>.html``: verified
   per-model results, with links back to matching fixtures in the family.
 * ``data/<file>.json``: the unmodified results files the site was built from.
-* ``matrix.json``: the aggregated grid, for badges and other tools.
+* ``matrix.json``: the aggregated grid and each engine's freshness, for badges and other tools.
 
 The matrix is built ONLY from real run files. The fixture corpus is read
 optionally, to show a failing fixture's raw output and expected parse next
@@ -35,7 +35,7 @@ import shlex
 import shutil
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -721,6 +721,105 @@ MATRIX_SCHEMA_VERSION = "1.4"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
+# --------------------------------------------------------------------------- freshness
+
+STALE_AFTER_HOURS = 72
+"""Evidence older than this is ``stale``.
+
+The nightly starts at 03:17 UTC, replays for up to two hours and deploys
+afterwards, and GitHub may start a scheduled run hours late. Healthy
+evidence is therefore up to about 30 hours old, and up to about 54 hours
+old after one failed or skipped night. 72 hours lets one bad night pass
+(the failed attempt is shown on its own) and marks an engine stale once a
+second consecutive night brings no new evidence.
+"""
+
+ATTEMPT_OUTCOMES: tuple[str, ...] = ("published", "withheld", "failed", "unavailable")
+"""What a nightly attempt did for one engine (spec/README.md, "Freshness and attempts")."""
+
+_ENGINE_NAME = re.compile(r"[a-z0-9_]+")
+DATA_PATH = re.compile(r"data/[A-Za-z0-9._-]+\.json")
+"""A published results file path that ``engines[].data`` may name (others are left out)."""
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """The latest nightly attempt, as recorded by ``scripts/validate_nightly.py --attempt-out``."""
+
+    at: str
+    outcomes: Mapping[str, str]
+    url: str | None = None
+
+
+def load_attempt(path: Path) -> Attempt:
+    """Read an attempt record; raises ``ValueError`` naming the problem."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"{path}: cannot read attempt record: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: attempt record is not an object")
+    at, engines, url = data.get("attempted_at"), data.get("engines"), data.get("url")
+    if not isinstance(at, str) or _parse_time(at).year == 1:
+        raise ValueError(f"{path}: attempted_at must be an ISO 8601 time")
+    if not isinstance(engines, dict) or not engines:
+        raise ValueError(f"{path}: engines must be a nonempty object")
+    for name, outcome in engines.items():
+        if not _ENGINE_NAME.fullmatch(name) or outcome not in ATTEMPT_OUTCOMES:
+            raise ValueError(f"{path}: invalid attempt outcome {name!r}: {outcome!r}")
+    if url is not None and (not isinstance(url, str) or _http_url(url) is None):
+        raise ValueError(f"{path}: url must be an http(s) URL")
+    return Attempt(at, dict(sorted(engines.items())), url)
+
+
+def newest_test_times(entries: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """``engine -> newest finished_at`` over ``(engine, finished_at)`` pairs: when each engine was last tested."""
+    out: dict[str, str] = {}
+    for name, finished in entries:
+        if name not in out or _parse_time(finished) > _parse_time(out[name]):
+            out[name] = finished
+    return out
+
+
+def freshness_status(last_tested: str | None, at: datetime, stale_after_hours: float = STALE_AFTER_HOURS) -> str:
+    """``fresh``, ``stale`` (evidence older than the threshold at ``at``) or ``unavailable`` (no evidence)."""
+    if last_tested is None:
+        return "unavailable"
+    return "stale" if at - _parse_time(last_tested) > timedelta(hours=stale_after_hours) else "fresh"
+
+
+def engine_freshness(runs: Iterable[RunResults], attempt: Attempt | None, at: datetime) -> dict[str, dict[str, Any]]:
+    """Per engine: status at ``at``, last tested and last attempted times, and the last attempt's outcome.
+
+    ``last_tested_at`` comes only from results files, so an attempt can never refresh it.
+    """
+    tested = newest_test_times((r.engine.name, r.run.finished_at) for r in runs)
+    attempted = attempt.outcomes if attempt is not None else {}
+    return {
+        name: {
+            "status": freshness_status(tested.get(name), at),
+            "last_tested_at": tested.get(name),
+            "last_attempted_at": attempt.at if attempt is not None and name in attempted else None,
+            "last_attempt": attempted.get(name),
+        }
+        for name in sorted(tested.keys() | attempted.keys())
+    }
+
+
+def _check_attempt(attempt: Attempt, runs: Iterable[RunResults]) -> None:
+    """An attempt record must agree with the evidence it is published with."""
+    tested = newest_test_times((r.engine.name, r.run.finished_at) for r in runs)
+    for name, outcome in attempt.outcomes.items():
+        if outcome == "published" and name not in tested:
+            raise ValueError(f"attempt says {name} was published, but the results have no {name} run")
+        if name in tested and _parse_time(tested[name]) > _parse_time(attempt.at):
+            raise ValueError(f"the {name} results are newer than the attempt record ({attempt.at})")
+
+
+def _utc_iso(at: datetime) -> str:
+    return at.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _family_info(corpus: _Corpus) -> dict[str, Any]:
     """Display name and model repos per family, so ``lookup`` can resolve model names."""
     info: dict[str, Any] = {}
@@ -788,13 +887,20 @@ def matrix_json(
     fixture_models: Mapping[str, Sequence[str]] | None = None,
     *,
     verified_runs: Collection[tuple[str, str]] = (),
+    data_files: Mapping[tuple[str, str], str] | None = None,
+    attempt: Attempt | None = None,
+    generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """The aggregated grid as plain JSON (written to ``matrix.json``).
 
     ``fixture_models`` maps fixture ids to their ``models``. IDs alone cannot
     verify attribution. Only include (engine, version) in ``verified_runs``
     when the selected fixtures match the digest of that column's run.
+    ``data_files`` maps (engine, version) to the published results file.
+    ``generated_at`` (default: now) is the build time that ``freshness`` is judged at.
     """
+    at = generated_at or datetime.now(timezone.utc)
+    files = data_files or {}
 
     def attribution(cell: Cell) -> dict[str, Any]:
         verified = (cell.engine, cell.engine_version) in verified_runs
@@ -806,6 +912,7 @@ def matrix_json(
     return {
         "schema_version": MATRIX_SCHEMA_VERSION,
         "canitoolcall_version": __version__,
+        "generated_at": _utc_iso(at),
         "families": list(matrix.families),
         **({"family_info": dict(family_info)} if family_info else {}),
         "engines": [
@@ -815,9 +922,15 @@ def matrix_json(
                 "commit": r.engine.commit,
                 "run_started_at": r.run.started_at,
                 "run_finished_at": r.run.finished_at,
+                **({"data": f} if DATA_PATH.fullmatch(f := files.get((r.engine.name, r.engine.version), "")) else {}),
             }
             for r in matrix.runs
         ],
+        "freshness": {
+            "stale_after_hours": STALE_AFTER_HOURS,
+            **({"attempt_url": attempt.url} if attempt is not None and attempt.url else {}),
+            "engines": engine_freshness(matrix.runs, attempt, at),
+        },
         "cells": [
             {
                 "family": c.family,
@@ -884,8 +997,15 @@ def render_site(
     *,
     fixtures_dir: Path | None = None,
     site_url: str | None = None,
+    attempt: Attempt | None = None,
+    generated_at: datetime | None = None,
 ) -> Path:
     """Render the static site; returns the path of ``index.html``.
+
+    ``attempt`` is the latest nightly attempt (``--attempts``). It sets only
+    when each engine was last attempted and how that went; when it was last
+    tested always comes from the results files. ``generated_at`` (default:
+    now) is the build time that staleness is judged at.
 
     ``fixtures_dir`` (default: :func:`default_fixtures_dir`) supplies model
     attribution and drill-down details. A missing corpus does not stop
@@ -907,6 +1027,9 @@ def render_site(
     files = results_files(results_dir)
     runs = load_results(results_dir)
     matrix = build_matrix(runs)
+    if attempt is not None:
+        _check_attempt(attempt, matrix.runs)
+    generated_at = generated_at or datetime.now(timezone.utc)
     corpus = _load_corpus(fixtures_dir)
     env = _environment(templates_dir)
 
@@ -932,7 +1055,15 @@ def render_site(
         shutil.copyfile(schema, out_dir / "spec" / "matrix.schema.json")
     fixture_models = {i: fx.models for i, fx in corpus.fixtures.items()}
     verified_runs = {(r.engine.name, r.engine.version) for r in matrix.runs if _digest_matches(r, corpus)}
-    document = matrix_json(matrix, _family_info(corpus), fixture_models, verified_runs=verified_runs)
+    document = matrix_json(
+        matrix,
+        _family_info(corpus),
+        fixture_models,
+        verified_runs=verified_runs,
+        data_files=data_files,
+        attempt=attempt,
+        generated_at=generated_at,
+    )
     (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
     write_badges(matrix, out_dir, document)
 
@@ -948,6 +1079,8 @@ def render_site(
         "status_values": [s.value for s in Status],
         "family_names": family_names,
         "site_url": base_url,
+        "freshness": document["freshness"],
+        "generated_at": document["generated_at"],
     }
 
     finder: dict[str, list[dict[str, Any]]] = {}

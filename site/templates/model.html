@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, legend %}
+{% from "_macros.html" import badge, counts_line, freshness_note, legend %}
 {% set ev = row.evidence %}
 {% set family_url = root ~ family_page %}
 {% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ row.status|label ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
@@ -20,6 +20,7 @@
 </p>
 <p class="lede">Model scope · <a href="{{ family_url }}#run-h">Run details</a> ·
 <time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time></p>
+{{ freshness_note(cell.engine, freshness.engines.get(cell.engine), freshness.stale_after_hours, generated_at) }}
 
 <section aria-labelledby="evidence-h">
 <h2 id="evidence-h">Evidence</h2>

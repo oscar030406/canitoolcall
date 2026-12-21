@@ -28,6 +28,7 @@
   "properties": {
     "schema_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "MAJOR.MINOR. A reader must reject an unknown MAJOR." },
     "canitoolcall_version": { "type": "string" },
+    "generated_at": { "type": "string", "description": "Since 1.4. ISO 8601 UTC time this matrix was built; freshness.engines[].status is judged at this time." },
     "families": { "type": "array", "items": { "type": "string" } },
     "family_info": {
       "description": "Optional (present when the fixture corpus was available at build time). Lets tools resolve model names without a checkout.",
@@ -51,7 +52,30 @@
           "version": { "type": "string" },
           "commit": { "type": ["string", "null"] },
           "run_started_at": { "type": "string" },
-          "run_finished_at": { "type": "string" }
+          "run_finished_at": { "type": "string" },
+          "data": { "type": "string", "pattern": "^data/[A-Za-z0-9._-]+\\.json$", "description": "Since 1.4. Site-relative path of the published results file this column was built from." }
+        }
+      }
+    },
+    "freshness": {
+      "description": "Since 1.4. How old each engine's evidence is and what the latest nightly attempt did. Absent means unknown.",
+      "type": "object",
+      "required": ["stale_after_hours", "engines"],
+      "properties": {
+        "stale_after_hours": { "type": "number", "exclusiveMinimum": 0, "description": "Evidence older than this is stale. Readers recompute status against their own clock." },
+        "attempt_url": { "type": "string", "description": "Optional link to the workflow run of the latest attempt." },
+        "engines": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["status", "last_tested_at", "last_attempted_at", "last_attempt"],
+            "properties": {
+              "status": { "enum": ["fresh", "stale", "unavailable"], "description": "At generated_at: unavailable when there is no evidence, stale when last_tested_at is older than stale_after_hours." },
+              "last_tested_at": { "type": ["string", "null"], "description": "Newest run_finished_at of this engine's columns; only results files set it." },
+              "last_attempted_at": { "type": ["string", "null"], "description": "When the latest nightly attempt was recorded; null when unknown (for example a local build)." },
+              "last_attempt": { "enum": ["published", "withheld", "failed", "unavailable", null], "description": "published: this attempt's report is the evidence. withheld: the report validated but another engine failed, so nothing new was published. failed: setup, replay or report validation failed. unavailable: the engine cannot run on the nightly platform." }
+            }
+          }
         }
       }
     },

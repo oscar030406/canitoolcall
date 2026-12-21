@@ -296,3 +296,39 @@ uv run python scripts/validate_nightly.py --results nightly-results &&
 
 Repeat with a required engine report left out of the local copy. Validation
 must fail before rendering, leaving the previous build in `$out` untouched.
+
+### Freshness and failed attempts
+
+The site and `matrix.json` (1.4) show when each engine was last tested and
+mark it `stale` once that is more than 72 hours before the build, or
+`unavailable` without evidence. `lookup` recomputes the status against the
+current time, so a site that stopped deploying still reads as stale.
+
+Recording *last attempted* needs the nightly to publish something on a
+failed night. The tools for that exist but the workflow does not use them
+yet, because it changes the deployment gate and needs a maintainer's
+decision. The proposal: the site job always runs `validate_nightly.py
+--attempt-out attempt.json`. On a complete night it builds from the new
+reports with `--attempts attempt.json`. On any other night it fetches the
+results files the live site was built from with `scripts/carry_forward.py`,
+which refuses anything that is not byte for byte the published run, rebuilds
+from them with the attempt record, deploys that, and still fails the run.
+New results are never published from an incomplete night, and the last
+tested times cannot move.
+
+Dry run of both paths, offline, from the repository root (`nightly-results/`
+as above):
+
+```sh
+out=$(mktemp -d); prev=$(mktemp -d)
+# Complete night: every report validates and is published.
+uv run python scripts/validate_nightly.py --results nightly-results --attempt-out "$out/attempt.json" &&
+  uv run canitoolcall matrix --results nightly-results --attempts "$out/attempt.json" --out "$out/site"
+# Incomplete night (a report removed from nightly-results): validation fails, but still writes the attempt.
+uv run python scripts/validate_nightly.py --results nightly-results --attempt-out "$out/attempt.json" ||
+  { uv run python scripts/carry_forward.py --site "$out/site" --out "$prev/results" &&
+    uv run canitoolcall matrix --results "$prev/results" --attempts "$out/attempt.json" --out "$prev/site"; }
+```
+
+In the second build, `freshness.engines` keeps every `last_tested_at` from
+the first and shows the newer `last_attempted_at` with `failed` or `withheld`.
