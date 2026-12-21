@@ -72,7 +72,18 @@ def test_engine_alias_resolves_and_is_reported(alias: str, engine: str) -> None:
 @pytest.mark.parametrize("engine", [None, "vllm", "VLLM", "mlx_lm", "LlamaCpp"])
 def test_exact_names_keep_the_previous_answer(engine: str | None) -> None:
     result = lookup(_doc(), "org/Beta-3B", engine)
-    assert set(result) == {"query", "family", "matched_by", "model", "schema_version", "cells"}
+    assert set(result) == {
+        "query",
+        "family",
+        "matched_by",
+        "model",
+        "schema_version",
+        "cells",
+        "generated_at",
+        "freshness_checked_at",
+        "stale_after_hours",
+        "unavailable_engines",
+    }
     assert result["model"] == "org/Beta-3B"
     assert "resolved" not in format_table(result)
 

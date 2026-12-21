@@ -50,8 +50,11 @@ def test_matrix_delegates_to_matrix_module(
         *,
         fixtures_dir: Path | None = None,
         site_url: str | None = None,
+        attempt: object = None,
     ) -> Path:
-        seen.update(results=results, out=out, templates=templates, fixtures_dir=fixtures_dir, site_url=site_url)
+        seen.update(
+            results=results, out=out, templates=templates, fixtures_dir=fixtures_dir, site_url=site_url, attempt=attempt
+        )
         return out / "index.html"
 
     monkeypatch.setattr(canitoolcall.matrix, "render_site", fake_render)
@@ -63,6 +66,7 @@ def test_matrix_delegates_to_matrix_module(
         "templates": None,
         "fixtures_dir": None,
         "site_url": None,
+        "attempt": None,
     }
     assert "index.html" in capsys.readouterr().out
     rc = main(["matrix", "--results", str(tmp_path / "r"), "--out", str(tmp_path / "o"), "--fixtures", "fx"])
