@@ -138,6 +138,10 @@
         "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
         "status": { "$ref": "#/$defs/status", "description": "Worst status over the checks of realistic strategies (fail > error > soft_pass > pass); synthetic rows (run.synthetic_strategies) are reported but never counted. unsupported if the adapter does not support the family/model." },
         "reason": { "type": ["string", "null"], "description": "Why the adapter declined the family/model (status unsupported)." },
+        "reason_code": {
+          "enum": ["missing_parser", "unmapped_route", "unavailable_assets", "unsupported_assumption", "unknown"],
+          "description": "Machine-readable class of `reason` (status unsupported), stated by the adapter: the engine has no parser, the adapter does not map the engine's route, a replay asset is unavailable, or the adapter does not implement the fixture's replay conditions. `unknown` when the adapter gave none. Absent in reports written before it existed (see spec/README.md)."
+        },
         "parser_config": { "type": "object", "description": "Exact parser configuration used (parser names, template source + sha256, reasoning/thinking flags, tokenizer mode)." },
         "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
         "skipped_strategies": {

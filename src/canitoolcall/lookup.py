@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from canitoolcall.matrix import _date, _evidence_basis, _natural_key, _parse_time, _pct
-from canitoolcall.results import Status
+from canitoolcall.results import REASON_CODES, Status
 
 DEFAULT_SITE = "https://redd34.github.io/canitoolcall/"
 DEFAULT_MATRIX = DEFAULT_SITE + "matrix.json"
@@ -224,6 +224,35 @@ def _check_result(r: Mapping[str, Any], source: str) -> None:
     counts = r.get("counts", {})
     if not _valid_counts(counts):
         raise LookupFailure(f"{source} is malformed: counts must map names to integers")
+    reasons = r.get("unsupported_reasons", [])
+    if (
+        not isinstance(reasons, list)
+        or not all(
+            isinstance(x, dict)
+            and isinstance(x.get("code"), str)
+            and isinstance(x.get("reason"), (str, type(None)))
+            and type(x.get("count")) is int
+            and x["count"] > 0
+            for x in reasons
+        )
+        or ("unsupported_reasons" in r and sum(x["count"] for x in reasons) != counts.get("unsupported", 0))
+    ):
+        raise LookupFailure(f"{source} is malformed: invalid unsupported_reasons")
+
+
+def _unsupported(r: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Why cases are unsupported. Before schema 1.4 the matrix has no reasons, so they are unknown."""
+    if "unsupported_reasons" not in r:
+        n = r.get("counts", {}).get("unsupported", 0)
+        return [{"code": "unknown", "reason": None, "count": n}] if n else []
+    return [
+        {
+            "code": x["code"] if x["code"] in REASON_CODES else "unknown",
+            "reason": None if x["reason"] is None else clean(x["reason"]),
+            "count": x["count"],
+        }
+        for x in r["unsupported_reasons"]
+    ]
 
 
 def _norm(text: str) -> str:
@@ -344,6 +373,7 @@ def lookup(
                 "pass_rate": (r or c).get("pass_rate"),
                 "counts": {clean(k): v for k, v in (r or c).get("counts", {}).items()},
                 "run_at": clean(c["run_at"]),
+                "unsupported_reasons": _unsupported(r or c),
                 "fixtures_digest_matches": verified,
                 "evidence": None
                 if evidence is None
@@ -392,6 +422,12 @@ def format_table(result: Mapping[str, Any]) -> str:
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
     for r in [head, *rows]:
         lines.append("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
+    gaps = [(c, x) for c in result["cells"] for x in c.get("unsupported_reasons") or []]
+    if gaps:
+        lines.append("Unsupported (code: recorded reason):")
+    for c, x in gaps:
+        reason = x["reason"] if x["reason"] is not None else "no reason in this matrix"
+        lines.append(clean(f"  {c['engine']} {c['engine_version']}: {x['count']} {x['code']}: {reason}"))
     if model is not None:
         bases = {r[2] for r in rows}
         if "family" in bases:

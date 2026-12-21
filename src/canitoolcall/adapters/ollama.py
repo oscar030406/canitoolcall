@@ -418,7 +418,7 @@ class OllamaAdapter(Adapter):
 
     def supports(self, family: str, model: str) -> Support:
         if select_rule(family, model) is None:
-            return Support(False, UNSUPPORTED_REASON)
+            return Support(False, UNSUPPORTED_REASON, "unmapped_route")  # legacy template route
         return Support(True)
 
     def _rule(self, raw: ReplayInput) -> ParserRule:
