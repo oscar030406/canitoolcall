@@ -595,10 +595,14 @@ def cell_path(engine: str, version: str, family: str) -> str:
     return f"cells/{_safe(engine)}/{_safe(version)}/{_safe(family)}.html"
 
 
-def model_path(engine: str, version: str, family: str, model: str) -> str:
+def model_slug(model: str) -> str:
     """Keep a readable slug and distinguish IDs that collide after sanitizing or case folding."""
-    key = hashlib.sha256(model.encode("utf-8")).hexdigest()[:12]
-    return f"models/{_safe(engine)}/{_safe(version)}/{_safe(family)}/{_safe(model)[:96]}-{key}.html"
+    return f"{_safe(model)[:96]}-{hashlib.sha256(model.encode('utf-8')).hexdigest()[:12]}"
+
+
+def model_path(engine: str, version: str, family: str, model: str) -> str:
+    """Site-relative path of a model page."""
+    return f"models/{_safe(engine)}/{_safe(version)}/{_safe(family)}/{model_slug(model)}.html"
 
 
 _MODEL_MARKER = "<!-- CanIToolCall model evidence -->"
@@ -868,7 +872,7 @@ def render_site(
     ``robots.txt``: crawlers only read it at a host's root, which a project
     page under a path does not own.)
     """
-    from canitoolcall.badges import cell_snippets, write_badges  # badges -> lookup -> matrix
+    from canitoolcall.badges import cell_snippets, model_snippet, write_badges  # badges -> lookup -> matrix
     from canitoolcall.breakdowns import model_breakdown
 
     base_url = _site_base_url(site_url)
@@ -896,7 +900,6 @@ def render_site(
             (data_dir / name).write_text(read_results_text(path), encoding="utf-8")
         if matrix.run_for(run.engine.name, run.engine.version) is run:
             data_files[(run.engine.name, run.engine.version)] = f"data/{name}"
-    write_badges(matrix, out_dir)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     schema = default_spec_dir() / "matrix.schema.json"
     if schema.is_file():  # published at the schema's $id
@@ -906,6 +909,7 @@ def render_site(
     verified_runs = {(r.engine.name, r.engine.version) for r in matrix.runs if _digest_matches(r, corpus)}
     document = matrix_json(matrix, _family_info(corpus), fixture_models, verified_runs=verified_runs)
     (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
+    write_badges(matrix, out_dir, document)
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
     engine_checks = {
@@ -982,6 +986,7 @@ def render_site(
                     breakdown=model_breakdown(cases, corpus.fixtures, syn),
                     views=model_views,
                     fixture_models=fixture_models,
+                    badge_snippet=model_snippet(matrix, cell, model, base_url),
                     page_url=f"{base_url}{row['page']}" if base_url else None,
                     **common,
                 ),

@@ -829,6 +829,94 @@ def test_badge_messages_and_colors() -> None:
     )
 
 
+def test_model_badges_show_coverage_and_basis() -> None:
+    from canitoolcall.badges import model_badge, model_badge_files, model_badge_path
+
+    cases = (
+        CaseResult("fam/direct", "fam", Status.SOFT_PASS),
+        CaseResult("fam/shared", "fam", Status.FAIL),
+        CaseResult("fam/error", "fam", Status.ERROR, harness_error="timeout"),
+        CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),
+        CaseResult("fam/pass", "fam", Status.PASS),
+    )
+    models = {
+        "fam/direct": ("org/B", "org/C"),
+        "fam/shared": ("org/A", "org/B"),
+        "fam/error": ("org/C", "org/D"),
+        "fam/skip": ("org/B", "org/C", "org/D"),
+        "fam/pass": ("org/E", "org/F"),
+    }
+    matrix = build_matrix([_run(cases=cases)])
+    info = {"fam": {"name": "Fam", "models": ["org/A", "org/G"]}}
+    doc = matrix_json(matrix, info, fixture_models=models, verified_runs=matrix.engines)
+    cell = doc["cells"][0]
+    got = {m: (b["message"], b["color"]) for m in "ABCDEFG" for b in [model_badge(cell, f"org/{m}")]}
+    assert got == {
+        "A": ("fail · 1/1 scored · direct", "red"),
+        "B": ("fail · 2/3 scored · mixed", "red"),
+        "C": ("error · 1/3 scored · shared", "orange"),
+        "D": ("error · 0/2 scored", "orange"),  # unscored: no basis, never green
+        "E": ("pass · 1/1 scored · direct", "brightgreen"),
+        "F": ("pass · 1/1 scored · shared", "blue"),  # a shared-only pass is not shown as a model pass
+        "G": ("no model result", "lightgrey"),
+    }
+    assert model_badge(cell, "org/E")["label"] == "E on vllm"
+    files = model_badge_files(matrix, doc)
+    assert files[model_badge_path("vllm", "fam", "org/F")][1] == cell["models"]["org/F"]["page"]
+    assert files[model_badge_path("vllm", "fam", "org/G")][1] == cell["page"]
+    assert len(files) == 7
+
+    skipped = build_matrix([_run(cases=(CaseResult("fam/skip", "fam", Status.UNSUPPORTED, reason="no parser"),))])
+    doc = matrix_json(skipped, fixture_models=models, verified_runs=skipped.engines)
+    assert model_badge(doc["cells"][0], "org/B")["message"] == "unsupported · 0/1 scored"
+
+    # Unverified fixtures withdraw every model row; badges stay grey and link to the family page.
+    doc = matrix_json(matrix, info, fixture_models=models)
+    cell = doc["cells"][0]
+    assert {model_badge(cell, f"org/{m}")["message"] for m in "AG"} == {"unverified"}
+    assert {page for _, page in model_badge_files(matrix, doc).values()} == {cell["page"]}
+
+
+def test_model_badges_written_with_stable_links(tmp_path: Path, sample_fixtures_dir: Path) -> None:
+    from canitoolcall.badges import model_badge_path, model_link_path
+
+    (fixture,) = load_fixtures([sample_fixtures_dir])
+    model = fixture.reference_model
+    run = _run(cases=(_failing_case(),), digest=fixtures_digest([fixture]))
+    older = _run(
+        version="0.9.0", finished="2026-01-01T00:00:00Z", cases=(_failing_case(),), digest=run.run.fixtures_digest
+    )
+    out = tmp_path / "site"
+    results = _write(tmp_path, [run, older])
+    render_site(results, out, fixtures_dir=sample_fixtures_dir, site_url="https://example.org/p/")
+    cell_badge = (out / "badges" / "vllm" / "qwen3-hermes.json").read_text(encoding="utf-8")
+    badge = _read_json(out / model_badge_path("vllm", "qwen3-hermes", model))
+    assert badge == {
+        "schemaVersion": 1,
+        "label": f"{model.rpartition('/')[2]} on vllm",
+        "message": "fail · 1/1 scored · direct",
+        "color": "red",
+    }
+    link = (out / model_link_path("vllm", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    page = model_path("vllm", "0.30.0", "qwen3-hermes", model)
+    assert f'url=../../../{page}"' in link and (out / page).is_file()
+    html = (out / page).read_text(encoding="utf-8")
+    assert f"(https://example.org/p/{model_link_path('vllm', 'qwen3-hermes', model)})</code>" in html
+    assert "Badge</h2>" not in (out / model_path("vllm", "0.9.0", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    assert "badges/" not in (out / "sitemap.xml").read_text(encoding="utf-8")
+
+    # A rebuild with a mismatched corpus keeps the URL but stops claiming a model result.
+    mismatched = replace(run, run=replace(run.run, fixtures_digest="1" * 64))
+    mismatched.write(results / run.default_filename())
+    render_site(results, out, fixtures_dir=sample_fixtures_dir, site_url="https://example.org/p/")
+    assert (out / "badges" / "vllm" / "qwen3-hermes.json").read_text(encoding="utf-8") == cell_badge
+    unverified = _read_json(out / model_badge_path("vllm", "qwen3-hermes", model))
+    assert (unverified["message"], unverified["color"]) == ("unverified", "lightgrey")
+    link = (out / model_link_path("vllm", "qwen3-hermes", model)).read_text(encoding="utf-8")
+    assert f'url=../../../{cell_path("vllm", "0.30.0", "qwen3-hermes")}"' in link
+    assert not (out / page).exists()
+
+
 def test_lookup_failure_messages_are_sanitised() -> None:
     from canitoolcall.lookup import LookupFailure, lookup
 

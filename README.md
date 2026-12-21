@@ -330,6 +330,8 @@ Lookup reads the [published matrix](https://redd34.github.io/canitoolcall/matrix
 ![vllm](https://img.shields.io/endpoint?url=https%3A%2F%2Fredd34.github.io%2Fcanitoolcall%2Fbadges%2Fvllm.json)
 ```
 
+A family badge covers every fixture in the family, so it can overstate what was tested for one model. For a model card, use the snippet in the "Badge" section of that model's page. It shows `badges/<engine>/<family>/<model>.json`, for example `fail · 3/13 scored · direct`: the status, cases with a parser verdict over all of the model's cases, and whether those verdicts come from the model's own fixtures (`direct`), only from other reference models in the same format (`shared`, blue rather than green when it passes) or both (`mixed`). Rows without a verdict read like `unsupported · 0/22 scored`, and runs whose fixtures no longer match the corpus read `unverified`. The badge links to `badges/<engine>/<family>/<model>.html`, which redirects to the model page for the engine's newest version, so the link survives a pin bump. The model badges appear on the published site from its first build after this change; the [badge contract](spec/README.md#badges) has the details.
+
 If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with your site URL, percent-encoded (`:` as `%3A`, `/` as `%2F`). The snippets on cell pages use the URL the site was built with (`canitoolcall matrix --site-url URL`), or the published site's URL without it.
 
 <a id="mcp-setup"></a>

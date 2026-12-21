@@ -221,7 +221,8 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 {% if badges %}
 <section aria-labelledby="badges-h">
 <h2 id="badges-h">Badges</h2>
-<p>Embed this status in an engine README or model card (shields.io endpoint badges; newest engine version only).</p>
+<p>Embed this family-wide status in an engine README (shields.io endpoint badges; newest engine version only).
+For a model card, use the badge on that model's page: it shows what was tested for that model.</p>
 <p>This cell:</p>
 <pre class="repro"><code>{{ badges.cell }}</code></pre>
 <p>All supported families on {{ cell.engine }}:</p>
