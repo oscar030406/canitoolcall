@@ -34,6 +34,7 @@ CLASSIFICATIONS = {
     "intended_engine_behaviour",
     "uncertain_history_render",
     "contested_fixture",
+    "harness_config",
     "untriaged_discrepancy",
 }
 

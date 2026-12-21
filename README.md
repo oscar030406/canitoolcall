@@ -57,7 +57,7 @@ Use **Find a model** to choose a repository, engine pin and scenario. Follow the
 
 Compare engines only on fixtures they both support. The 514 failing cases include policy differences, and several cases may share a root cause. December triage is pending.
 
-For a root-cause analysis, see the [November 15 snapshot](results/2026-11-15/README.md) and [triage with reproduction commands](results/2026-11-15/triage.jsonl). That earlier run covered five engines and 500 fixtures. Its 35 engine bugs and 10 previously reported bugs refer to those versions.
+For a root-cause analysis, see the [November 15 snapshot](results/2026-11-15/README.md) and [triage with reproduction commands](results/2026-11-15/triage.jsonl). That earlier run covered five engines and 500 fixtures. Its 39 engine bugs and 12 previously reported bugs refer to those versions.
 
 ### Reported upstream
 

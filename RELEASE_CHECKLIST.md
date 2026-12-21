@@ -325,7 +325,7 @@ The shared part of every report is: "Found by canitoolcall (https://github.com/r
 - **Status:** not triaged, and not a draft to file yet. The detector's docstring describes converting the call as it arrives, so the incremental streaming looks intended; the fixtures fail because the suite expects no call from output cut inside a call. Decide how the truncation policy treats streamed partial calls before reporting anything.
 
 #### Known upstream
-- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20, 0.5.23 and 1.0.0 (replayed 2026-12-15). They are currently triaged in the `sglang-other` bucket. Confirm them, then comment.
+- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20, 0.5.23 and 1.0.0 (replayed 2026-12-15). In the 2026-11-15 snapshot they are the findings `sglang-qwen3-coder-text-after-call` and `sglang-llama3-leading-json-deleted` (#24). SGLang's stale bot has since closed both issues (2026-11-22 and 2026-11-26) without a fix. Confirm them on the current pin, then comment.
 
 ### 7.3 llama.cpp (`a25c9865`)
 
