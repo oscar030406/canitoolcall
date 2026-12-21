@@ -47,6 +47,14 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
 
 {% include "_breakdowns.html" %}
 
+{% if badge_snippet %}
+<section aria-labelledby="badge-h">
+<h2 id="badge-h">Badge</h2>
+<p>Embed this model's result in its model card or README. The badge shows the status, scored cases of all cases and the evidence basis for the engine's newest version, and links here.</p>
+<pre class="repro"><code>{{ badge_snippet }}</code></pre>
+</section>
+{% endif %}
+
 <section aria-labelledby="fixtures-h">
 <h2 id="fixtures-h">Matching fixtures</h2>
 <div class="scroll" role="region" aria-labelledby="fixtures-h" tabindex="0">

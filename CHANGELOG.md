@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Search verified model results by engine pin and scenario. Share a selection link, inspect the failing fixture or browse the static directory without JavaScript.
+- Model badges: `canitoolcall matrix` also writes `badges/<engine>/<family>/<model>.json` for each model of the newest cells, e.g. `fail · 3/13 scored · direct` (status, cases with a parser verdict over all cases, evidence basis). Shared-only passes are blue, rows without a verdict are grey (`unsupported · 0/22 scored`) and runs with mismatched fixtures read `unverified`. Model pages show a linked snippet that goes through `badges/<engine>/<family>/<model>.html`, a redirect to the newest model page, so links survive pin bumps. Existing badge paths and messages are unchanged; cell pages now recommend the model badge for model cards. Contract in [`spec/README.md`](spec/README.md#badges).
 - [December 17 snapshot](results/2026-12-17/README.md) with six engine reports, checksums and reproduction instructions.
 - [Lookup-only client setup](docs/agent-clients.md) for Codex and Claude Code, ten local MCP checks and [staged Registry metadata](docs/mcp-registry.md).
 

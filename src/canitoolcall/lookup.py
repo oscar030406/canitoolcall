@@ -295,6 +295,14 @@ def _ambiguous(query: str, slugs: list[str]) -> LookupFailure:
     return LookupFailure(clean(f"{query!r} matches several families ({', '.join(slugs)}); use a family slug"))
 
 
+def model_row(cell: Mapping[str, Any], model: str | None) -> Mapping[str, Any] | None:
+    """A cell's result for one model, or None (no model named, no row, or unverified fixtures)."""
+    if model is None or cell.get("fixtures_digest_matches") is False:
+        return None
+    row: Mapping[str, Any] | None = cell.get("models", {}).get(model)
+    return row
+
+
 def lookup(
     data: Mapping[str, Any], query: str, engine: str | None = None, base_url: str = DEFAULT_SITE
 ) -> dict[str, Any]:
@@ -324,7 +332,7 @@ def lookup(
     for name in sorted(by_engine):
         c = newest_cell(by_engine[name])
         verified = c.get("fixtures_digest_matches")
-        r = c.get("models", {}).get(model) if model is not None and verified is not False else None
+        r = model_row(c, model)
         page = r.get("page") if r else None
         evidence = r.get("evidence") if r else None
         rows.append(

@@ -255,12 +255,17 @@ For a local matrix, both clients resolve links as `file:` URLs. Keep the generat
 |---|---|
 | `badges/<engine>/<family>.json` | one cell of the engine's newest version |
 | `badges/<engine>.json` | summary of the engine's supported families |
+| `badges/<engine>/<family>/<model>.json` | one model of that cell, from its `cells[].models` row |
+| `badges/<engine>/<family>/<model>.html` | a link page that redirects to the model's page (or, without a verified row, the cell's page) |
 
-Every file has exactly the fields `schemaVersion` (`1`), `label`, `message` and `color`.
+`<model>` is the model page's file name without `.html`: the sanitized repository ID, a hyphen and the first 12 hex digits of its SHA-256. Every model in the cell's rows or in `family_info` gets both files.
+
+Every JSON file has exactly the fields `schemaVersion` (`1`), `label`, `message` and `color`.
 
 - Cell: `label` is `<family> on <engine>`; `message` is `<status> · <P>/<N> strict pass` (P strict passes over N supported cases; `<status>` is `pass`, `soft pass`, `fail` or `error`, the worst over supported cases), or just `unsupported` when N is 0.
 - Engine: `label` is the engine name; `message` is `<P>/<N> families pass` over supported families, or `unsupported`.
-- `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey.
+- Model: `label` is `<repository name without org> on <engine>`; `message` is `<status> · <S>/<T> scored · <basis>`, where S counts the row's `pass`, `soft_pass` and `fail` cases, T all of its cases, and `<basis>` is the row's `evidence.basis` (`direct`, `shared` or `mixed`). With S = 0 the basis is omitted (`unsupported · 0/22 scored`). Without a row, `message` is `unverified` when `fixtures_digest_matches` is false and `no model result` otherwise.
+- `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey. A model badge with basis `shared` and status `pass` or `soft pass` is blue, and a model badge without a row is lightgrey.
 - Only the newest version of each engine (latest `run_at`, as in `cells`) has badges; the URL does not contain the version.
 
 ## Probe summary JSON
