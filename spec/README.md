@@ -218,11 +218,13 @@ Two runs are comparable fixture by fixture when they agree on `fixtures_digest`,
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `MAJOR.MINOR` string, currently `"1.3"` |
+| `schema_version` | `MAJOR.MINOR` string, currently `"1.4"` |
 | `canitoolcall_version` | version of the tool that built it |
+| `generated_at` | ISO 8601 UTC time of the build (since 1.4) |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
-| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at` |
+| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file |
+| `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
 | `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
@@ -266,6 +268,25 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
+
+### Freshness and attempts (1.4)
+
+`freshness.engines` has one entry per engine name, covering every engine with a column and every engine the latest attempt included. Agents cite the run date, so read these fields before citing a result.
+
+| Field | Meaning |
+|---|---|
+| `last_tested_at` | The newest `run_finished_at` of the engine's columns. Only results files set it, so a failed attempt never refreshes it. `null` when the matrix has no evidence for the engine. |
+| `last_attempted_at` | When the latest nightly attempt was recorded (after all engine jobs ended). `null` when unknown, for example in a local build. |
+| `last_attempt` | `published` (this attempt's report is the evidence), `withheld` (the report validated, but another engine failed, so the night published nothing new), `failed` (setup, replay or report validation failed) or `unavailable` (the engine cannot run on the nightly platform: mlx-lm on Linux). `null` when unknown. |
+| `status` | At `generated_at`: `unavailable` without evidence, `stale` when `last_tested_at` is more than `stale_after_hours` older, else `fresh`. |
+
+`stale_after_hours` is 72. A healthy nightly keeps evidence under about 30 hours old (03:17 UTC start, up to two hours of replay, and scheduled runs that GitHub may start late). One failed night takes it to about 54 hours, so 72 hours lets one bad night pass, since the failed attempt is reported separately, and marks the engine stale after a second night without new evidence. A static page cannot update its own status, so recompute it against your clock: `lookup` (CLI and MCP) does, and returns each row's `freshness` with `freshness_checked_at`, `stale_after_hours`, `generated_at` and `unavailable_engines`. For a matrix older than 1.4, lookup derives `last_tested_at` from the runs and leaves the attempt fields `null`.
+
+`canitoolcall matrix --attempts FILE` supplies the attempt. `scripts/validate_nightly.py --attempt-out FILE` writes it: `{"attempted_at", "url"?, "engines": {name: outcome}}`. The build refuses a record that says an engine was `published` without a run for it, or that is older than an engine's evidence.
+
+`scripts/carry_forward.py --site URL_OR_DIR --out DIR` copies the results files a 1.4 site lists in `engines[].data`, byte for byte. It refuses any file that is not the run the matrix lists. Rebuilding from those files with a new attempt record changes the attempt fields and nothing else about the evidence.
+
+The nightly workflow does not pass an attempt record yet, so the published matrix has `null` attempt fields and a failed night still publishes nothing ([publishing notes](../docs/PUBLISHING.md#troubleshoot-a-stopped-nightly)). Staleness works without it.
 
 ## `badges/`
 

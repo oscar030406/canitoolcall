@@ -15,11 +15,23 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-from canitoolcall.matrix import _date, _evidence_basis, _natural_key, _parse_time, _pct
+from canitoolcall.matrix import (
+    ATTEMPT_OUTCOMES,
+    STALE_AFTER_HOURS,
+    _date,
+    _evidence_basis,
+    _natural_key,
+    _parse_time,
+    _pct,
+    _utc_iso,
+    freshness_status,
+    newest_test_times,
+)
 from canitoolcall.results import Status
 
 DEFAULT_SITE = "https://redd34.github.io/canitoolcall/"
@@ -152,6 +164,12 @@ def check_version(data: Any, source: str = "matrix.json") -> None:
     for e in data["engines"]:
         if not isinstance(e, dict) or not isinstance(e.get("name"), str):
             raise LookupFailure(f"{source} is malformed: an engine entry has no string name")
+        if not isinstance(e.get("run_finished_at", ""), str):
+            raise LookupFailure(f"{source} is malformed: an engine's run_finished_at is not a string")
+    if "generated_at" in data and not isinstance(data["generated_at"], str):
+        raise LookupFailure(f"{source} is malformed: generated_at is not a string")
+    if "freshness" in data:
+        _check_freshness(data["freshness"], source)
     for c in data["cells"]:
         _check_cell(c, source)
 
@@ -177,6 +195,45 @@ def _check_cell(c: Any, source: str) -> None:
             _check_page(m["page"], source)
         if "evidence" in m:
             _check_evidence(m["evidence"], m.get("counts", {}), source)
+
+
+def _check_freshness(fr: Any, source: str) -> None:
+    hours = fr.get("stale_after_hours") if isinstance(fr, dict) else None
+    if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not hours > 0:
+        raise LookupFailure(f"{source} is malformed: freshness needs a positive stale_after_hours")
+    engines = fr.get("engines")
+    if not isinstance(engines, dict):
+        raise LookupFailure(f"{source} is malformed: freshness engines is not an object")
+    for rec in engines.values():
+        if (
+            not isinstance(rec, dict)
+            or not all(isinstance(rec.get(k), (str, type(None))) for k in ("last_tested_at", "last_attempted_at"))
+            or rec.get("last_attempt") not in (*ATTEMPT_OUTCOMES, None)
+        ):
+            raise LookupFailure(f"{source} is malformed: invalid engine freshness")
+
+
+def engine_freshness(data: Mapping[str, Any], now: datetime) -> tuple[int | float, dict[str, dict[str, Any]]]:
+    """``(stale_after_hours, {engine: freshness})`` with each status recomputed at ``now``.
+
+    Last tested always comes from the runs (``engines[].run_finished_at`` and ``cells[].run_at``),
+    so a matrix without ``freshness`` (before 1.4) still gets an honest age; its attempt fields stay unknown.
+    """
+    fr = data.get("freshness") or {}
+    hours: int | float = fr.get("stale_after_hours", STALE_AFTER_HOURS)
+    runs = [(e["name"], e["run_finished_at"]) for e in data["engines"] if "run_finished_at" in e]
+    tested = newest_test_times([*runs, *((c["engine"], c["run_at"]) for c in data["cells"])])
+    recorded: Mapping[str, Any] = fr.get("engines") or {}
+    out = {}
+    for name in sorted(tested.keys() | recorded.keys()):
+        rec = recorded.get(name) or {}
+        out[clean(name)] = {
+            "status": freshness_status(tested.get(name), now, hours),
+            "last_tested_at": None if name not in tested else clean(tested[name]),
+            "last_attempted_at": None if rec.get("last_attempted_at") is None else clean(rec["last_attempted_at"]),
+            "last_attempt": rec.get("last_attempt"),
+        }
+    return hours, out
 
 
 def _check_page(page: Any, source: str) -> None:
@@ -296,7 +353,11 @@ def _ambiguous(query: str, slugs: list[str]) -> LookupFailure:
 
 
 def lookup(
-    data: Mapping[str, Any], query: str, engine: str | None = None, base_url: str = DEFAULT_SITE
+    data: Mapping[str, Any],
+    query: str,
+    engine: str | None = None,
+    base_url: str = DEFAULT_SITE,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Answer the question; every string in the result is made print-safe. Raises :class:`LookupFailure`.
 
@@ -304,10 +365,19 @@ def lookup(
     model's results (``scope`` "model"); otherwise the whole family's (``scope`` "family").
     A legacy per-model row may have only a family link (``page_scope`` "family").
     Missing evidence means the direct/shared split is unknown.
+    Each row's ``freshness`` is judged at ``now`` (default: the current time).
     """
     family, how, model = resolve(data, query)
+    checked = now or datetime.now(timezone.utc)
+    hours, freshness = engine_freshness(data, checked)
     engines = sorted({str(e["name"]) for e in data["engines"]})
     if engine is not None and engine.lower() not in {e.lower() for e in engines}:
+        f = next((v for k, v in freshness.items() if k.lower() == engine.lower()), None)
+        if f is not None:
+            when = f["last_attempted_at"] or "an unknown time"
+            raise LookupFailure(
+                clean(f"{engine!r} has no evidence in this matrix (latest attempt at {when}: {f['last_attempt']})")
+            )
         raise LookupFailure(clean(f"unknown engine {engine!r}; engines in this matrix: {', '.join(engines)}"))
     cells = [
         c
@@ -347,6 +417,7 @@ def lookup(
                 },
                 "page_scope": "model" if page else "family",
                 "url": clean(urljoin(base_url, page or c["page"])),
+                "freshness": freshness.get(clean(c["engine"])),
             }
         )
     return {
@@ -355,7 +426,11 @@ def lookup(
         "matched_by": how,
         "model": None if model is None else clean(model),
         "schema_version": clean(data["schema_version"]),
+        "generated_at": None if data.get("generated_at") is None else clean(data["generated_at"]),
+        "freshness_checked_at": _utc_iso(checked),
+        "stale_after_hours": hours,
         "cells": rows,
+        "unavailable_engines": {k: v for k, v in freshness.items() if v["status"] == "unavailable" and engine is None},
     }
 
 
@@ -373,6 +448,7 @@ def format_table(result: Mapping[str, Any]) -> str:
             (
                 clean(f"{c['engine']} {c['engine_version']}"),
                 clean(_date(c["run_at"])),
+                clean((c.get("freshness") or {}).get("status", "unknown")),
                 "family" if c["scope"] == "family" else clean(basis),
                 clean(c["status"]),
                 _pct(c["pass_rate"]),
@@ -380,12 +456,13 @@ def format_table(result: Mapping[str, Any]) -> str:
                 clean(c["url"]),
             )
         )
-    head = ("ENGINE", "RUN DATE", "EVIDENCE", "STATUS", "STRICT", "COUNTS", "PAGE")
+    head = ("ENGINE", "RUN DATE", "FRESHNESS", "EVIDENCE", "STATUS", "STRICT", "COUNTS", "PAGE")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
     for r in [head, *rows]:
         lines.append("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
+    lines.extend(_freshness_notes(result))
     if model is not None:
-        bases = {r[2] for r in rows}
+        bases = {r[3] for r in rows}
         if "family" in bases:
             lines.append("A family row covers the whole family. It gives no verdict for this model.")
         if any(c.get("fixtures_digest_matches") is False for c in result["cells"]):
@@ -401,3 +478,31 @@ def format_table(result: Mapping[str, Any]) -> str:
         if any(c["scope"] == "model" and c.get("page_scope") == "family" for c in result["cells"]):
             lines.append("Model rows without a model page link to the family page.")
     return "\n".join(lines)
+
+
+def _freshness_notes(result: Mapping[str, Any]) -> list[str]:
+    """Say when evidence is old or the latest attempt did not refresh it."""
+    hours = result.get("stale_after_hours", STALE_AFTER_HOURS)
+    notes = []
+    stale = [
+        f"{c['engine']} {_date(c['freshness']['last_tested_at'])}"
+        for c in result["cells"]
+        if (c.get("freshness") or {}).get("status") == "stale"
+    ]
+    if stale:
+        notes.append(
+            f"Stale evidence, last tested more than {hours:g} hours before {_date(result['freshness_checked_at'])}: "
+            f"{', '.join(stale)}. Check before citing."
+        )
+    for c in result["cells"]:
+        f = c.get("freshness") or {}
+        name = c["engine"]
+        if f.get("last_attempt") in ("failed", "withheld"):
+            notes.append(
+                f"{name}: the latest attempt ({_date(f['last_attempted_at'] or '')}) was {f['last_attempt']}; "
+                "these results are from the earlier run."
+            )
+    for name, f in result.get("unavailable_engines", {}).items():
+        attempt = f["last_attempt"] or "unknown"
+        notes.append(f"{name}: no evidence in this matrix (latest attempt: {attempt}).")
+    return [clean(n) for n in notes]
