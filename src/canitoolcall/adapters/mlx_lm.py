@@ -100,13 +100,20 @@ FAMILY_PARSERS: dict[str, dict[str, str]] = {
         "mistralai/Mistral-Medium-3.5-128B": "mistral",
         "mistralai/Devstral-Small-2-24B-Instruct-2512": "mistral",
     },
+    "nemotron": {
+        "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16": "qwen3_coder",
+        "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16": "qwen3_coder",
+    },
 }
 """Family -> reference model -> the parser mlx-lm 0.32.2 selects for it.
 
 Found on 2026-11-19 by running ``mlx_lm.utils.load_tokenizer`` on each
 ``family.json`` reference model at its pinned revision (Llama: the fixtures'
-unsloth mirrors). The adapter re-checks the selection at load time and fails
-as a harness error if it differs."""
+unsloth mirrors; Nemotron: 2026-12-21). The adapter re-checks the selection at
+load time and fails as a harness error if it differs."""
 
 NO_TEMPLATE: frozenset[str] = frozenset(
     {
@@ -117,15 +124,6 @@ NO_TEMPLATE: frozenset[str] = frozenset(
     }
 )
 """Mistral reference repos with no HF chat template: mlx-lm infers no parser for them."""
-
-NOT_WIRED: dict[str, str] = {
-    "nemotron": (
-        "mlx-lm 0.32.2 is not wired up or replayed for the nemotron family yet: its template inference "
-        "(mlx_lm/tokenizer_utils.py#L647-L652, _infer_tool_parser) selects qwen3_coder for the five reference "
-        "templates (run on 2026-12-15), but the corpus was not replayed through it"
-    ),
-}
-"""Families with no ``FAMILY_PARSERS`` entry for which "no tool parser" would be untrue; the reason says why."""
 
 TOKENIZER_FILES: tuple[str, ...] = (
     "config.json",
@@ -317,8 +315,6 @@ class MlxLmAdapter(Adapter):
                 "missing_parser",
             )
         if models is None:
-            if family in NOT_WIRED:
-                return Support(False, NOT_WIRED[family], "unmapped_route")
             return Support(
                 False,
                 f"mlx-lm 0.32.2 has no tool parser for the {family} format "
