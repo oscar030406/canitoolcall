@@ -355,12 +355,14 @@ class VllmAdapter(Adapter):
 
     def supports(self, family: str, model: str) -> Support:
         if family not in PARSERS:
-            return Support(False, f"vLLM {self.pinned_version}: no parser mapping for family {family!r}")
+            reason = f"vLLM {self.pinned_version}: no parser mapping for family {family!r}"
+            return Support(False, reason, "unmapped_route")
         rule = resolve_parsers(family, model)
         if rule is None:
-            return Support(False, f"vLLM {self.pinned_version}: no parser mapping for model {model!r} in {family!r}")
+            reason = f"vLLM {self.pinned_version}: no parser mapping for model {model!r} in {family!r}"
+            return Support(False, reason, "unmapped_route")
         if rule.choice is None:
-            return Support(False, rule.reason or "unsupported")
+            return Support(False, rule.reason or "unsupported", "missing_parser")
         return Support(True)
 
     def static_parser_config(self, raw: ReplayInput) -> dict[str, Any]:

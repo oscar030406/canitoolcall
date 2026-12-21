@@ -18,9 +18,52 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 RESULTS_SCHEMA_VERSION = "0.2"
+
+ReasonCode = Literal["missing_parser", "unmapped_route", "unavailable_assets", "unsupported_assumption", "unknown"]
+REASON_CODES: tuple[str, ...] = get_args(ReasonCode)
+"""Why a case is ``unsupported`` (spec/README.md, "Unsupported reason codes"):
+
+* ``missing_parser``: the engine at the pin has no parser for this format or model.
+* ``unmapped_route``: the engine has a route for it, but this suite's adapter does not map or replay it.
+* ``unavailable_assets``: an asset the replay needs (a chat template, a vocab GGUF) is unavailable.
+* ``unsupported_assumption``: the adapter does not implement the fixture's replay conditions.
+* ``unknown``: no code was recorded and the reason is not a known legacy message.
+"""
+
+_LEGACY_REASONS: tuple[tuple[ReasonCode, str], ...] = (
+    # Patterns of the exact messages adapters wrote before reports recorded `reason_code` (results/2026-12-17).
+    ("unsupported_assumption", r"replay assumption not implemented: "),
+    ("unsupported_assumption", r"explicit finish metadata is not implemented by this adapter$"),
+    ("missing_parser", r"mlx-lm \S+ has no tool parser for the \S+ format "),
+    ("missing_parser", r"mlx-lm \S+ infers no tool parser for \S+: the repo ships no HF chat template "),
+    ("missing_parser", r"no Hub repo of family '[^']+' ships a response_template in "),
+    ("unmapped_route", r"no llama\.cpp configuration for family '[^']+'$"),
+    ("unmapped_route", r"no SGLang parser mapping for (family|model) "),
+    ("unmapped_route", r"vLLM \S+: no parser mapping for (family|model) "),
+    (
+        "unmapped_route",
+        r"no built-in Ollama parser for this model at the pin; .*legacy template parser not covered$",
+    ),
+    ("unmapped_route", r"mlx-lm \S+ is not wired up or replayed for the \S+ family yet"),
+    ("unmapped_route", r"\S+ is not a reference model whose mlx-lm parser was verified "),
+    ("unmapped_route", r"\S+ is not a repo verified to ship a response_template "),
+    ("unavailable_assets", r"no authoritative Llama 4 chat template: "),
+    ("unavailable_assets", r"llama\.cpp convert_hf_to_gguf\.py cannot convert \S+: "),
+)
+
+
+def legacy_reason_code(reason: str | None) -> ReasonCode:
+    """The code for a reason recorded before reports had ``reason_code``.
+
+    Only the adapters' own known messages are classified; any other text is ``unknown``.
+    """
+    for code, pattern in _LEGACY_REASONS:
+        if reason is not None and re.match(pattern, reason):
+            return code
+    return "unknown"
 
 
 class Status(str, Enum):
@@ -223,6 +266,16 @@ class CaseResult:
     """Why the adapter declined (set when status is ``unsupported``)."""
     skipped_strategies: Mapping[str, str] = field(default_factory=dict)
     """Requested strategies the worker could not run, with the reason."""
+    reason_code: str | None = None
+    """The adapter's :data:`REASON_CODES` entry for ``reason``; None in older reports."""
+
+    def unsupported_code(self) -> str | None:
+        """For an unsupported case: the recorded code, else :func:`legacy_reason_code`. None otherwise."""
+        if self.status is not Status.UNSUPPORTED:
+            return None
+        if self.reason_code is None:
+            return legacy_reason_code(self.reason)
+        return self.reason_code if self.reason_code in REASON_CODES else "unknown"
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -233,6 +286,8 @@ class CaseResult:
         }
         if self.reason is not None:
             out["reason"] = self.reason
+        if self.reason_code is not None:
+            out["reason_code"] = self.reason_code
         if self.skipped_strategies:
             out["skipped_strategies"] = dict(self.skipped_strategies)
         if self.parser_config is not None:
@@ -255,6 +310,7 @@ class CaseResult:
             harness_error=d.get("harness_error"),
             reason=d.get("reason"),
             skipped_strategies=dict(d.get("skipped_strategies") or {}),
+            reason_code=d.get("reason_code"),
         )
 
 

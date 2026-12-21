@@ -36,7 +36,7 @@
 {% endif %}
   These results describe offline parser replays. Each fixture counts once, even when tested with several stream splits.
 </p>
-{% if common_reason %}<p class="lede"><strong>Recorded reason</strong> · {{ common_reason }}</p>{% endif %}
+{% if common_reason %}<p class="lede"><strong>Recorded reason</strong> ·{% for r in row.unsupported_reasons %} <code>{{ r.code }}</code>{% endfor %} {{ common_reason }}</p>{% endif %}
 <dl class="meta">
   <dt>Direct</dt><dd>{{ counts_line(ev.direct) }}</dd>
   <dt>Shared format</dt><dd>{{ counts_line(ev.shared) }}</dd>
@@ -74,7 +74,7 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
       {% if not common_reason %}
       <td>
         {% if v.reason or v.harness_error %}
-          {{ v.reason or v.harness_error }}
+          {% if v.reason_code %}<code>{{ v.reason_code }}</code> {% endif %}{{ v.reason or v.harness_error }}
         {% elif problem is defined %}
           <code>{{ problem.check }}</code> ({{ problem.strategy }})
           {% if problem.detail %}<span class="counts">{{ problem.detail|truncate(160) }}</span>{% endif %}

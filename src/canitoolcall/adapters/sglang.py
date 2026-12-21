@@ -353,10 +353,11 @@ class SglangAdapter(Adapter):
         rule = resolve_parsers(family, model)
         if rule is None:
             if family not in PARSERS:
-                return Support(False, f"no SGLang parser mapping for family {family!r}")
-            return Support(False, f"no SGLang parser mapping for model {model!r} in family {family!r}")
+                return Support(False, f"no SGLang parser mapping for family {family!r}", "unmapped_route")
+            reason = f"no SGLang parser mapping for model {model!r} in family {family!r}"
+            return Support(False, reason, "unmapped_route")
         if rule.tool_call_parser is None:
-            return Support(False, rule.unsupported_reason or f"SGLang has no parser for {model!r}")
+            return Support(False, rule.unsupported_reason or f"SGLang has no parser for {model!r}", "missing_parser")
         return Support(True)
 
     def units(self, raw: ReplayInput) -> list[int]:
