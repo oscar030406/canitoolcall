@@ -19,3 +19,11 @@
   <li>{{ badge("unsupported") }} no scored replay for this fixture or group</li>
 </ul>
 {%- endmacro %}
+
+{% macro report_link(url, subject, text="Report a mismatch") -%}
+<a href="{{ url }}" rel="nofollow">{{ text }}<span class="sr-only">{% if text == "Report" %} a mismatch{% endif %} for {{ subject }}</span></a>
+{%- endmacro %}
+
+{% macro report_note() -%}
+<p class="muted">A <em>Report a mismatch</em> link opens a GitHub issue draft prefilled with the public facts on this page: the fixture or model, engine pin, run date, status and scope. Nothing is sent until you review the draft and submit it. Please leave out private server URLs, API keys and raw output from private prompts.</p>
+{%- endmacro %}

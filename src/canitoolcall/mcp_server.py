@@ -387,7 +387,8 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
-        page_scope describes the linked page, which can be broader on older matrices."""
+        page_scope describes the linked page, which can be broader on older matrices. report_url opens a
+        GitHub issue draft prefilled with the row's public facts; only the user may review and submit it."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)

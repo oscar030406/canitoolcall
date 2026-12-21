@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, legend %}
+{% from "_macros.html" import badge, counts_line, legend, report_link, report_note %}
 {% set fam_name = family_names.get(cell.family, cell.family) %}
 {% set page_description = "How " ~ cell.engine ~ " " ~ cell.engine_version ~ "'s own parsers handle " ~ fam_name ~ " on recorded outputs replayed offline: " ~ cell.status.value|replace("_", " ") ~ ", with each failing fixture, its expected parse and a repro command." %}
 {% block title %}{{ fam_name }} on {{ cell.engine }} {{ cell.engine_version }} · CanIToolCall{% endblock %}
@@ -111,6 +111,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 {% if not attention and cell.supported %}
 <p>Every supported fixture passed strictly on every realistic strategy.</p>
 {% endif %}
+{% if views or passing %}{{ report_note() }}{% endif %}
 {% for v in attention %}
 <details class="case s-{{ v.status|sv }}" id="{{ v.anchor }}"{% if attention|length <= 5 %} open{% endif %}>
   <summary>
@@ -145,6 +146,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
     <pre class="repro"><code>{{ v.repro }}</code></pre>
     <p class="muted">Set up the engine first with <code>scripts/engines/{{ cell.engine }}.sh</code>; this run used {{ run.engine.name }} {{ run.engine.version }}.
     {% if v.fixture and v.fixture.source %}The fixture is line {{ v.fixture.line }} of <code>{{ v.fixture.source }}</code>.{% endif %}</p>
+    <p>{{ report_link(mismatch_urls[v.fixture_id], v.fixture_id) }}</p>
 
     {% if v.outcomes %}
     <h3>Observed {% if v.fixture and v.fixture.expected_json %}vs expected{% endif %}</h3>
@@ -197,7 +199,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
 <p>The adapter could not replay these fixtures. See the recorded reasons below.</p>
 <ul class="unsupported" aria-labelledby="unsupported-h">
   {% for v in unsupported %}
-  <li id="{{ v.anchor }}"><code>{{ v.fixture_id }}</code>{% if v.reason %}: {{ v.reason }}{% elif v.harness_error %}: {{ v.harness_error }}{% endif %}</li>
+  <li id="{{ v.anchor }}"><code>{{ v.fixture_id }}</code>{% if v.reason %}: {{ v.reason }}{% elif v.harness_error %}: {{ v.harness_error }}{% endif %} · {{ report_link(mismatch_urls[v.fixture_id], v.fixture_id) }}</li>
   {% endfor %}
 </ul>
 {% endif %}
@@ -212,6 +214,7 @@ special tokens){% if cell.multi_token_synthetic %}, or a multi-token strategy th
   <div class="case-body">
     <pre class="repro"><code>{{ v.repro }}</code></pre>
     {% if v.parser_config_json %}<pre class="json">{{ v.parser_config_json }}</pre>{% endif %}
+    <p>{{ report_link(mismatch_urls[v.fixture_id], v.fixture_id) }}</p>
   </div>
 </details>
 {% endfor %}

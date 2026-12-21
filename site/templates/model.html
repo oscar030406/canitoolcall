@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, counts_line, legend %}
+{% from "_macros.html" import badge, counts_line, legend, report_link, report_note %}
 {% set ev = row.evidence %}
 {% set family_url = root ~ family_page %}
 {% set page_description = model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version ~ " · " ~ row.status|label ~ " · " ~ ev.basis ~ " evidence from offline parser replays on " ~ cell.run_at|date ~ "." %}
@@ -19,7 +19,8 @@
   <span class="counts">{{ counts_line(row.counts) }}</span>
 </p>
 <p class="lede">Model scope · <a href="{{ family_url }}#run-h">Run details</a> ·
-<time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time></p>
+<time datetime="{{ cell.run_at }}">{{ cell.run_at|date }}</time> ·
+{{ report_link(mismatch_urls[""], model ~ " on " ~ cell.engine ~ " " ~ cell.engine_version) }}</p>
 
 <section aria-labelledby="evidence-h">
 <h2 id="evidence-h">Evidence</h2>
@@ -61,7 +62,7 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
 <table>
   <caption>Select a fixture to see its entry on the family page.</caption>
   <thead>
-    <tr><th scope="col">Fixture</th><th scope="col">Reference</th><th scope="col">Result</th>{% if not common_reason %}<th scope="col">Reason</th>{% endif %}</tr>
+    <tr><th scope="col">Fixture</th><th scope="col">Reference</th><th scope="col">Result</th>{% if not common_reason %}<th scope="col">Reason</th>{% endif %}<th scope="col">Report</th></tr>
   </thead>
   <tbody>
   {% for v in views %}
@@ -85,11 +86,13 @@ Unsupported fixtures and harness errors provide no parser verdict.</p>
         {% endif %}
       </td>
       {% endif %}
+      <td>{{ report_link(mismatch_urls[v.fixture_id], v.fixture_id, "Report") }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{{ report_note() }}
 </section>
 
 {{ legend() }}
