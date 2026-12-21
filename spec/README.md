@@ -192,6 +192,26 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 | 0.2 | Optional `assumes` and `finish` fields ([#9](https://github.com/redd34/canitoolcall/issues/9)). A 0.1 fixture is a valid 0.2 fixture. |
 | 0.1 | First published version. |
 
+## Results files and run identity
+
+`canitoolcall run` writes one results file per run ([`results.schema.json`](results.schema.json)) to `<out>/<engine>-<version>.json`. If that file already holds an earlier run, the new run goes to `<engine>-<version>-<first 12 characters of run_id>.json`, so both are kept. `canitoolcall matrix` still shows the latest run of each engine@version, but refuses a directory in which a `release` and a `development` run share one.
+
+Results `schema_version` 0.2 adds optional identity fields to `run`. A 0.1 report is a valid 0.2 report. Readers treat a missing or `null` field as unknown and never fill it in.
+
+| Field | Meaning and source |
+|---|---|
+| `run_id` | Random 32-hex id of this replay, so runs that share an engine version stay distinct |
+| `track` | `release` when the engine reports its adapter's pinned version (the release columns), `development` when the version is a PEP 440 `.dev` build or `canitoolcall run --track development` says so (the upstream-PR verifiers do), otherwise `null` |
+| `suite_commit`, `suite_dirty` | `git rev-parse HEAD` of the canitoolcall checkout that ran, and whether tracked files had uncommitted changes. Both `null` for an installed package (use `canitoolcall_version`) or without git |
+| `dependencies_digest` | sha256 over the sorted, newline-joined `name==version` (names normalized) of every distribution the engine interpreter can import, except canitoolcall. The worker computes it with the standard library |
+| `families_digest` | sha256 over the selected family slugs and their canonical `family.json` (`null` for a missing one) |
+| `selection` | The `families`, `tags` and `ids` filters; an empty list means no filter. Fixture paths are not recorded. The selected IDs are the cases' `fixture_id` values |
+| `checks` | The check registry in reporting order. With `normalization`, it is the check policy |
+
+Fields from 0.1 complete the identity: `canitoolcall_version`, `engine` (`version`, `commit`, `details` with key dependency pins), `run.platform` (OS and architecture), `run.python` (the engine interpreter), `run.fixtures_digest`, `run.strategies` and `run.synthetic_strategies`. No username, hostname, path or environment variable value is recorded.
+
+Two runs are comparable fixture by fixture when they agree on `fixtures_digest`, `families_digest`, `strategies`, `synthetic_strategies`, `normalization` and `checks`, and come from the same suite (`suite_commit` with `suite_dirty` false, or else `canitoolcall_version`). Engine versions, `track`, `platform`, `python` and `dependencies_digest` say what differs between the two engines. If a field is unknown on either side, the comparison is unverified.
+
 ## `matrix.json`
 
 `canitoolcall matrix` writes `matrix.json` next to the site (published at <https://redd34.github.io/canitoolcall/matrix.json>). `canitoolcall lookup` reads it, and other tools may too. Its schema is [`matrix.schema.json`](matrix.schema.json).

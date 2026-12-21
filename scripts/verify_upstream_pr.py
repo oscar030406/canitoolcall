@@ -73,7 +73,8 @@ def package_root(engine: str, package: str) -> Path:
 
 def replay(engine: str, families: list[str], out_dir: Path, env: list[str]) -> dict[str, str]:
     cmd = ["uv", "run", "-q", "canitoolcall", "run", "--engine", engine]
-    cmd += ["--env", "HF_HUB_OFFLINE=1", "--out", str(out_dir)]
+    # A PR overlay keeps the pinned version string, so say it is not the release.
+    cmd += ["--env", "HF_HUB_OFFLINE=1", "--out", str(out_dir), "--track", "development"]
     # `canitoolcall run` gives the worker its engine's CPU-only defaults (SGLang
     # gets CUDA_VISIBLE_DEVICES=-1); --env KEY=VALUE here overrides them.
     for kv in env:

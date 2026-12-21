@@ -10,7 +10,7 @@ logging. Protocol (version 1):
 ``{"op": "hello"}``
     -> ``{"ok": true, "protocol": 1, "engine": str, "version": str,
     "pinned_version": str, "tokens_per_step": "one"|"many", "commit": str|null,
-    "python": str, "details": {...}}``
+    "python": str, "dependencies_digest": str, "details": {...}}``
 
 ``{"op": "replay", "fixture": <fixture record>, "family": <family.json>|null,
 "strategies": ["one", "special", "token", "rand:1:8", ...]}``
@@ -29,9 +29,11 @@ worker keeps serving. An engine that is not installed answers
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import traceback
 from collections.abc import Collection, Mapping, Sequence
@@ -45,6 +47,23 @@ from canitoolcall.fixtures import Family, Fixture
 PROTOCOL_VERSION = 1
 
 
+def dependencies_digest() -> str:
+    """sha256 over the sorted ``name==version`` of every distribution this
+    interpreter can import (names normalized; canitoolcall itself excluded,
+    since the run records it as the suite)."""
+    from importlib import metadata
+
+    pins = set()
+    for dist in metadata.distributions():
+        meta = dist.metadata  # a broken install can lack metadata or its Name
+        if meta is None or "Name" not in meta:
+            continue
+        name = re.sub(r"[-_.]+", "-", meta["Name"]).lower()
+        if name != "canitoolcall":
+            pins.add(f"{name}=={dist.version}")
+    return hashlib.sha256("\n".join(sorted(pins)).encode("utf-8")).hexdigest()
+
+
 def hello(adapter: Adapter) -> dict[str, Any]:
     return {
         "ok": True,
@@ -55,6 +74,7 @@ def hello(adapter: Adapter) -> dict[str, Any]:
         "tokens_per_step": adapter.tokens_per_step,
         "commit": adapter.commit(),
         "python": platform.python_version(),
+        "dependencies_digest": dependencies_digest(),
         "details": adapter.engine_details(),
     }
 

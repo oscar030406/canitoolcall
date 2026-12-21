@@ -93,6 +93,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra environment for the worker, e.g. HF_HUB_OFFLINE=1 (repeatable)",
     )
     r.add_argument("--no-validate", action="store_true", help="skip validating the fixtures against the spec")
+    r.add_argument(
+        "--track",
+        choices=("release", "development"),
+        help="engine source track to record (default: release if the engine is its adapter's pin, else unknown "
+        "unless the version is a .dev build); use development for PR overlays and unreleased source",
+    )
 
     pr = sub.add_parser("probe", help="check a live OpenAI-compatible endpoint")
     pr.add_argument(
@@ -273,6 +279,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             ids=tuple(args.id),
             jobs=args.jobs,
             validate=not args.no_validate,
+            track=args.track,
         )
         results = run(cfg)
     except WorkerError as e:
@@ -293,7 +300,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     except (FixtureValidationError, ValueError, FileNotFoundError) as e:
         print(f"canitoolcall run: {e}", file=sys.stderr)
         return EXIT_ERROR
-    path = results.write(cfg.out_dir / results.default_filename())
+    path = results.write(results.output_path(cfg.out_dir))
     summary = results.summary()
     totals = summary["totals"]
     print(f"{results.engine.name} {results.engine.version}: {len(results.cases)} case(s) -> {path}")

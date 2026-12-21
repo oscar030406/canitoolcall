@@ -106,6 +106,7 @@ def run_verifier(
             assert cmd[cmd.index("--engine") + 1] == "sglang"
             assert cmd[cmd.index("--family") + 1] == "fam"
             assert cmd[cmd.index("--env") + 1] == "HF_HUB_OFFLINE=1"
+            assert cmd[cmd.index("--track") + 1] == "development"  # an overlay is not the release
             assert kwargs["cwd"] == verifier.ROOT
             out = Path(cmd[cmd.index("--out") + 1])
             side = ("base", "head")[len(replayed)]
