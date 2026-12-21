@@ -110,6 +110,7 @@ def test_replay_filters_environment_and_preserves_owned_overrides(compiled, tmp_
     assert kw["env"]["CANITOOLCALL_OLLAMA_BIN_DIR"] == overrides["CANITOOLCALL_OLLAMA_BIN_DIR"]
     assert kw["env"]["PYTHONPATH"] == os.pathsep.join([str(root / "src"), str(tmp_path)])
     assert "HF_HUB_OFFLINE=1" in command
+    assert command[command.index("--track") + 1] == "development"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="private process-group execution requires POSIX")

@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Search verified model results by engine pin and scenario. Share a selection link, inspect the failing fixture or browse the static directory without JavaScript.
 - [December 17 snapshot](results/2026-12-17/README.md) with six engine reports, checksums and reproduction instructions.
 - [Lookup-only client setup](docs/agent-clients.md) for Codex and Claude Code, ten local MCP checks and [staged Registry metadata](docs/mcp-registry.md).
+- Each replay records its identity in results schema 0.2: `run_id`, `track` (`release`/`development`, set with the new `run --track`), `suite_commit` and `suite_dirty`, the engine interpreter's `dependencies_digest`, `families_digest`, the `selection` filters and the `checks` policy ([run identity](spec/README.md#results-files-and-run-identity)). Older reports still load, validate and build the site, with these fields unknown. A second run of the same engine version no longer replaces the first: it is written as `<engine>-<version>-<run_id prefix>.json`. The upstream-PR verifiers record their replays as `development`, and `matrix` refuses a directory in which release and development runs share a version.
 
 - `probe --summary-json PATH` writes only scenario outcomes and counts. A portable diagnostic skill and a local Python example help compare these summaries with model-specific matrix evidence.
 

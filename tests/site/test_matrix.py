@@ -169,6 +169,18 @@ def test_latest_run_wins_and_versions_sort_naturally() -> None:
     assert m.run_for("vllm", "0.10.0") is new
 
 
+def test_release_and_development_runs_of_one_version_are_not_merged() -> None:
+    import dataclasses
+
+    release = _run(cases=(_failing_case(),))
+    dev = dataclasses.replace(release, run=dataclasses.replace(release.run, track="development"))
+    release = dataclasses.replace(release, run=dataclasses.replace(release.run, track="release"))
+    with pytest.raises(ValueError, match=r"share a version \(vllm 0\.30\.0\)"):
+        build_matrix([release, _run(cases=(_failing_case(),)), dev])
+    # An unknown track (older reports) conflicts with neither.
+    assert build_matrix([_run(cases=(_failing_case(),)), dev]).run_for("vllm", "0.30.0") is not None
+
+
 def test_stress_strategies_never_count() -> None:
     case = CaseResult(
         SAMPLE_ID,

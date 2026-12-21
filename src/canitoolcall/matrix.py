@@ -264,7 +264,18 @@ def _parse_time(ts: str) -> datetime:
 
 
 def build_matrix(runs: Sequence[RunResults]) -> Matrix:
-    """Aggregate runs into a Matrix (latest run wins per engine@version)."""
+    """Aggregate runs into a Matrix (latest run wins per engine@version).
+
+    Raises ``ValueError`` when release and development runs share an
+    engine@version: one must not stand in for the other. An unknown track
+    (older reports) conflicts with neither.
+    """
+    tracks: dict[tuple[str, str], set[str]] = {}
+    for run in runs:
+        if run.run.track is not None:
+            tracks.setdefault((run.engine.name, run.engine.version), set()).add(run.run.track)
+    if mixed := sorted(f"{n} {v}" for (n, v), t in tracks.items() if len(t) > 1):
+        raise ValueError(f"release and development runs share a version ({', '.join(mixed)}); build them separately")
     latest: dict[tuple[str, str], RunResults] = {}
     for run in runs:
         key = (run.engine.name, run.engine.version)
