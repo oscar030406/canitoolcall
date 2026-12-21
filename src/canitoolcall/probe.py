@@ -63,6 +63,12 @@ ProbeStatus = Literal["pass", "fail", "error", "skip"]
 Api = Literal["chat", "responses"]
 API_PATHS: Mapping[Api, str] = {"chat": "/chat/completions", "responses": "/responses"}
 """The endpoint each API is sent to, relative to ``--base-url``."""
+API_MODES: Mapping[str, tuple[Api, ...]] = {
+    "chat": ("chat",),
+    "responses": ("responses",),
+    "both": ("chat", "responses"),
+}
+"""``--api`` (CLI) and ``api`` (MCP probe tool) values and the APIs each one probes, in report order."""
 
 SCENARIO_CHECK = "scenario"
 """``ProbeOutcome.check`` for a single request judged against its scenario."""
