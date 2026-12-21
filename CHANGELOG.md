@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - [December 17 snapshot](results/2026-12-17/README.md) with six engine reports, checksums and reproduction instructions.
 - [Lookup-only client setup](docs/agent-clients.md) for Codex and Claude Code, ten local MCP checks and [staged Registry metadata](docs/mcp-registry.md).
 
+- [Client integration example](examples/README.md#show-evidence-from-a-clients-tool-call-error-path) (`examples/client_diagnostic.py`). A client calls it from its tool-call error path. It adds the newest replay for the model and engine to the original error, links the model page, and names shared-only evidence, unsupported results, unknown models and engine version mismatches. If the matrix can't be read, the client shows the bare error. It includes a stdlib-only variant, an untested LangChain snippet and an [unsent outreach draft](docs/drafts/client-integration-outreach.md).
+
 - `probe --summary-json PATH` writes only scenario outcomes and counts. A portable diagnostic skill and a local Python example help compare these summaries with model-specific matrix evidence.
 
 - Verified model rows in matrix schema 1.3 link to pages with direct and shared evidence, matching fixtures, and scenario and replay mode breakdowns. CLI and MCP lookup distinguish the scope of the result from the scope of its link. With a local matrix, MCP now returns local file links like the CLI.
