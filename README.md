@@ -358,7 +358,7 @@ If you host a fork, replace `https%3A%2F%2Fredd34.github.io%2Fcanitoolcall` with
 
 <a id="mcp-setup"></a>
 
-**Can my agent ask this over MCP?** Yes. For read-only access from a checkout, follow [agent client setup](docs/agent-clients.md). The [MCP Registry manifest](docs/mcp-registry.md) targets 0.4.0 and is staged for review. `--lookup-only` needs 0.4.0 or later.
+**Can my agent ask this over MCP?** Yes. For read-only access from a checkout, follow [agent client setup](docs/agent-clients.md). The server is listed in the [MCP Registry](docs/mcp-registry.md) as `io.github.redd34/canitoolcall` (0.4.0, lookup only). `--lookup-only` needs 0.4.0 or later.
 
 **Full server.** `pip install 'canitoolcall[mcp]'` adds `canitoolcall mcp`, a stdio [MCP](https://modelcontextprotocol.io) server with four tools: `lookup` (same answer as `canitoolcall lookup --json`), `list_families`, `list_engines` and `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`. Other clients (generic `mcpServers` JSON):
 

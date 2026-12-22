@@ -17,7 +17,7 @@ Updated 2026-12-22. Use the [roadmap](docs/ROADMAP.md) for the evidence behind t
 | I03 · [Loopback pilot](docs/github-action.md#loopback-pilot) | CI | Compare the before and after summaries. Keep this pilot on mocks only. |
 | R03 · [Candidate rehearsal](docs/PUBLISHING.md#candidate-rehearsal) | Release | Test one committed SHA and record any P0 blockers. Recheck the exact versioned candidate before publishing. |
 
-[0.4.0](docs/release-notes/v0.4.0.md) was published on 2026-12-21 (R04) and verified on PyPI. Next: the December failure triage (R02), which the release deferred, and Registry submission (A03).
+[0.4.0](docs/release-notes/v0.4.0.md) was published on 2026-12-21 (R04) and verified on PyPI. The Registry entry (A03) was published on 2026-12-22. Next: the December failure triage (R02), which the release deferred.
 
 ## How to delegate
 
@@ -87,7 +87,7 @@ Start in [MCP server](src/canitoolcall/mcp_server.py), [CLI](src/canitoolcall/cl
 |---|---|---|---|---|---|---|
 | A01 | Add lookup-only MCP startup · landed in [#76](https://github.com/redd34/canitoolcall/pull/76) | P1 | MCP | M | — | Omit probe registration entirely in an explicit read-only mode. Test initialization, three read tools, direct rejection of probe calls and compatibility with existing operator-configured startup. Document the mode only when available. |
 | A02 | Prepare registry metadata · landed in [#86](https://github.com/redd34/canitoolcall/pull/86) | P1 | Packaging | M | A01, E04 | Prepare server.json and matching PyPI README ownership marker for `io.github.redd34/canitoolcall`. Validate against the [registry rules](https://modelcontextprotocol.io/registry/package-types). Demonstrate a clean install with the optional MCP dependency and lookup-only startup. Evaluate a wrapper package only if needed. |
-| A03 | Publish and verify registry entry | P1 | Maintainer | S | A02, R04 | After explicit registry approval, publish the matching manifest for the released version. Verify public search, exact client install, tool list and one cited lookup. Record version and rollback instructions. |
+| A03 | Publish and verify registry entry · 0.4.0 published and listed 2026-12-22 | P1 | Maintainer | S | A02, R04 | After explicit registry approval, publish the matching manifest for the released version. Verify public search, exact client install, tool list and one cited lookup. Record version and rollback instructions. |
 | A04 | Write a portable diagnostic skill · landed in [#85](https://github.com/redd34/canitoolcall/pull/85) | P1 | Agents | M | E04, A01 | Supply SKILL.md with triggers for local tool failures, version matching, scope, one cited example and safe next steps. Include a static JSON fallback. Never guess an endpoint, send credentials or post a report. |
 | A05 | Test Codex and Claude Code setup · landed in [#86](https://github.com/redd34/canitoolcall/pull/86) | P1 | Agents | M | A04 | Document tested installation, removal and prompts in both clients. Run ten cases including unknown model, version mismatch, shared evidence, unsupported path and a refused probe. Record client versions, results and gaps. |
 | A06 | Improve agent discovery | P1 | Docs | S | A05, R04 | Point README, PyPI description, llms.txt, site and repository metadata to released install instructions. Check links from a fresh checkout and verify no unreleased command is advertised. |
