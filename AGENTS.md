@@ -6,7 +6,7 @@ This is a guide for AI coding agents, and the humans running them, working on or
 
 CanIToolCall is a neutral conformance suite and public matrix for **tool-call and reasoning parsers** in inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers and mlx-lm).
 
-- **Fixtures** are recorded raw model outputs with an expected parse and a provenance record.
+- **Fixtures** pair raw output with an expected parse and provenance from a template render, engine test, bug report or specification.
 - **Adapters** replay the fixtures through each engine's *own* parser code, offline, and then **checks** judge the results.
 - **Results** feed the matrix at <https://redd34.github.io/canitoolcall/>.
 
@@ -34,17 +34,21 @@ uv run python scripts/engines/prefetch_hf.py   # tokenizer/template files only, 
 - **Hosts with a GPU:** parser replay never needs one. `canitoolcall run` starts SGLang workers with `CUDA_VISIBLE_DEVICES=-1` (and `sglang.sh` does the same for its smoke test), because otherwise SGLang takes CUDA-only imports such as `flashinfer` that the CPU-only env lacks. You don't need to set it yourself, and it replaces a value your shell already exports. To opt out, pass `--env CUDA_VISIBLE_DEVICES=<ids>` (`run` and `verify_upstream_pr.py` both accept `--env`). The vLLM env gets CPU-only torch on Linux and the transformers env has no torch, so neither needs this. If you start a worker by hand, set the variable yourself.
 - **CI on your first PR:** GitHub holds workflow runs from a new contributor until a maintainer approves them, so your PR's checks may show "waiting". Running the same `ci` workflow in your fork and linking that run in the PR is welcome and speeds review. It doesn't replace the approval.
 
+## Read lookup evidence before probing
+
+Run `uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json` without a local server. Cite the engine pin, run date, scope, counts and relevant fixture. A model row includes shared-format fixtures. Check `evidence.basis` before calling it direct evidence: `shared` means the scored cases used another model with the same format. See [reading a lookup](README.md#reading-a-lookup).
+
 ## Ask the matrix over MCP
 
-For lookup without a probe tool, use this checkout's [read-only client setup](docs/agent-clients.md) with a local matrix. The published 0.3.0 CLI lacks `--lookup-only`.
+For lookup without a probe tool, use this checkout's [read-only client setup](docs/agent-clients.md) with a local matrix. `--lookup-only` needs 0.4.0 or later.
 
-`pip install 'canitoolcall[mcp]'` adds a stdio MCP server: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp [--matrix PATH_OR_URL] [--allow-base-url URL] [--allow-api-key-env VAR=URL]`. Tools: `lookup`, `list_families`, `list_engines`, `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`; generic clients use `{"mcpServers": {"canitoolcall": {"command": "uvx", "args": ["--from", "canitoolcall[mcp]", "canitoolcall", "mcp"]}}}`. `probe` sends requests, but only to loopback unless the operator allowed more at startup with `--allow-base-url`, and it sends an API key only if the operator bound a variable to that exact URL with `--allow-api-key-env VAR=URL`; refusals are generic by design. Use it only for a server the person you work for named. Details and the security note are in the README FAQ.
+`pip install 'canitoolcall[mcp]'` adds a stdio MCP server: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp [--matrix PATH_OR_URL] [--allow-base-url URL] [--allow-api-key-env VAR=URL]`. Tools: `lookup`, `list_families`, `list_engines`, `probe`. Claude Code: `claude mcp add canitoolcall -- uvx --from 'canitoolcall[mcp]' canitoolcall mcp`; generic clients use `{"mcpServers": {"canitoolcall": {"command": "uvx", "args": ["--from", "canitoolcall[mcp]", "canitoolcall", "mcp"]}}}`. `probe` sends requests, but only to loopback unless the operator allowed more at startup with `--allow-base-url`, and it sends an API key only if the operator bound a variable to that exact URL with `--allow-api-key-env VAR=URL`; refusals are generic by design. Its `api` argument is `chat` (default), `responses` or `both`, like the CLI's `--api`. Use it only for a server the person you work for named. See [MCP setup and safety](README.md#mcp-setup).
 
 For failures, start with the [read-only diagnostic skill](skills/canitoolcall-diagnose/SKILL.md) or the [local client example](examples/README.md). Ask for a minimal `probe --summary-json` report and confirm the model and engine pin separately. Keep detailed probe JSON and local paths private.
 
 ## Ready-made tasks
 
-- **[WISHLIST.md](WISHLIST.md)**: everything we want done, in one place, with a size and what "done" looks like for each item. Start here if you want to pick something up.
+- **[WISHLIST.md](WISHLIST.md)**: pick a task by ID, check prerequisites and linked work, and include verification evidence in your handoff. The [roadmap](docs/ROADMAP.md) lists parallel starting points and release gates.
 - **[`agent-task`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Aagent-task)**: scoped tasks with exact commands and acceptance criteria.
 - **[`verify-upstream-fix`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Averify-upstream-fix)**: an engine opened a PR to fix a bug we reported. Check it (see below).
 - **[`good first issue`](https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3A%22good+first+issue%22)**: small and self-contained.
@@ -52,7 +56,7 @@ For failures, start with the [read-only diagnostic skill](skills/canitoolcall-di
 
 ## Verify an upstream fix PR
 
-For Python engines (vLLM, SGLang, transformers), one command swaps the PR's changed files into the pinned engine, replays the fixtures at the PR's base and head commits, restores the pinned files, and prints what changed:
+For Python engines (vLLM, SGLang, transformers), one command overlays the PR's changed Python files on a temporary copy of the pinned engine, replays the fixtures at the PR's base and head commits, and prints what changed. The installed engine is never written to:
 
 ```sh
 bash scripts/engines/sglang.sh
@@ -69,9 +73,9 @@ fixtures replayed: 48   fixed: 3   regressed: 0   other changes: 0
   gemma4/numeric-arguments: fail -> pass
 ```
 
-Runs since this change also print "(N unsupported)" on the `fixtures replayed` line.
+Runs since this change also print "(N unsupported)" on the `fixtures replayed` line. Current runs also print a second line, `(hybrid build: N PR file(s) overlaid on a copy of the pinned <engine> <version>; installed <engine> unchanged)`: the result is the pinned release plus the PR's Python files, not a build of the PR's whole tree, so say "hybrid" when you report it. The JSON report adds `build: "hybrid"`, the pinned `version`, and the SHA-256 of each overlaid file at base and head (`null` where the PR adds, deletes or renames the file away). A file that cannot be downloaded stops the run with exit 3; it is never treated as deleted. The installed engine's files are checked against their install record (the wheel `RECORD` hashes) before the run and on exit, including after Ctrl-C (exit 130) or SIGTERM (exit 143). If they already differ, for example after an interrupted run of an older version of this script, reinstall the engine with its setup script.
 
-The exit code is 0 when nothing regressed, 1 on a regression, and 3 when no reliable comparison is available. Both the Python and compiled routes use `scripts/replay_report.py` to check each side against the selected fixture IDs. A harness error, a change in which fixtures are supported, or a selection with no supported cases stops the comparison. Include the diagnostic in the tracking issue when a comparison stops.
+The exit code is 0 when nothing regressed, 1 on a regression, and 3 when no reliable comparison is available. Both the Python and compiled routes use `scripts/replay_report.py` to check each side against the selected fixture IDs. A harness error, a change in which fixtures are supported, or a selection with no supported cases stops the comparison. Include the diagnostic in the tracking issue when a comparison stops. A PR that modifies, deletes or renames away a file the pinned engine no longer has (moved or deleted since the PR's base, usually by a later refactor) also stops with exit 3 before anything is replayed, and the message lists every such file: say in the tracking issue that the PR could not be replayed on the pin, not that it changed nothing. If base and head replay identically in every check although the PR's files differ, the output ends with a `note:` line (exit code unchanged): the selected fixtures may not reach the changed code, so report the result with that caveat.
 
 **Report in the tracking issue here**, not only upstream. Paste the output and the base and head SHAs. The `fixtures replayed` line also gives the `unsupported` count (and the JSON report has an `unsupported` field): those fixtures are counted but are not executed tests (each result records a `reason` and a `reason_code`: missing parser, unmapped adapter route, unavailable assets or an unsupported replay assumption), so include that number and treat replayed minus unsupported as the real denominator. The count is taken at the PR head. Ollama (Go) and llama.cpp (C++) rebuild complete sources into separate temporary workspaces. Use `--engine ollama --pr 18663 --family glm` and `--build-jobs 2`. Existing vocab-only GGUFs are required. See [compiled verification](docs/compiled-verification.md).
 

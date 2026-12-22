@@ -4,6 +4,7 @@ These are the six `results-*` artifacts from [scheduled run 50025822345](https:/
 
 Fixture digest `2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1`. The nightly validator counted 514 failed cases and zero harness errors. Unsupported cases have no parser verdict. Failure counts include differences in recovery and truncation policy. Root-cause triage for this snapshot remains open.
 
+<!-- BEGIN generated:snapshot-table (uv run python scripts/coverage_facts.py) -->
 | Engine | Pin | Python | Pass | Soft pass | Fail | Error | Unsupported |
 |---|---|---|---:|---:|---:|---:|---:|
 | llamacpp | a25c9865 | 3.12.16 | 321 | 67 | 141 | 0 | 59 |
@@ -12,6 +13,7 @@ Fixture digest `2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1
 | sglang | 1.0.0 | 3.12.16 | 310 | 94 | 152 | 0 | 32 |
 | transformers | 5.27.1 | 3.12.16 | 34 | 27 | 14 | 0 | 513 |
 | vllm | 0.34.0 | 3.12.16 | 346 | 102 | 138 | 0 | 2 |
+<!-- END generated:snapshot-table -->
 
 See each report's `engine.commit` for the full source revision when available, `engine.details` for dependency and harness pins, and `run` for the UTC interval, strategies and platform. The reports are gzip-compressed without timestamps. Each decompressed file was compared byte for byte with its original artifact.
 

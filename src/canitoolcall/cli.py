@@ -1,6 +1,7 @@
-"""Command-line interface: ``canitoolcall {run,probe,matrix,lookup,mcp,validate,engines}``.
+"""Command-line interface: ``canitoolcall {run,compare,probe,matrix,lookup,mcp,validate,engines}``.
 
 * ``run --engine E``        offline suite: replay fixtures through engine E's parsers
+* ``compare BASE HEAD``    what changed between two runs, e.g. before an engine upgrade
 * ``probe --base-url --model``  live check of an OpenAI-compatible endpoint
 * ``matrix``               build the static matrix site from ``results/*.json``
 * ``lookup NAME``          does family or model NAME parse on an engine? (reads matrix.json)
@@ -8,8 +9,9 @@
 * ``validate [PATH...]``   validate fixtures and family.json against the spec
 * ``engines``              list known engines and the interpreter each would use
 
-Exit codes: 0 success; 1 conformance failures (run/probe) or invalid fixtures
-(validate); 2 usage or harness error.
+Exit codes: 0 success; 1 conformance failures (run/probe), breaking changes
+(compare) or invalid fixtures (validate); 2 usage or harness error, or runs that
+cannot be compared.
 """
 
 from __future__ import annotations
@@ -93,6 +95,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra environment for the worker, e.g. HF_HUB_OFFLINE=1 (repeatable)",
     )
     r.add_argument("--no-validate", action="store_true", help="skip validating the fixtures against the spec")
+    r.add_argument(
+        "--track",
+        choices=("release", "development"),
+        help="engine source track to record (default: release if the engine is its adapter's pin, else unknown "
+        "unless the version is a .dev build); use development for PR overlays and unreleased source",
+    )
+
+    cp = sub.add_parser("compare", help="what changed between two runs, e.g. before an engine upgrade")
+    cp.add_argument("base", type=Path, help="results file (.json or .json.gz) or directory from before")
+    cp.add_argument("head", type=Path, help="results file or directory from after; directories are paired by engine")
+    cp.add_argument("--engine", action="append", default=[], metavar="ENGINE", help="only this engine (repeatable)")
+    cp.add_argument("--family", action="append", default=[], metavar="SLUG", help="only this family (repeatable)")
+    cp.add_argument(
+        "--model", action="append", default=[], metavar="REPO", help="only fixtures listing this model (repeatable)"
+    )
+    cp.add_argument(
+        "--fail-on",
+        choices=("breaking", "any", "never"),
+        default="breaking",
+        help="exit 1 when a fixture regressed or lost its verdict (breaking, the default), on any change, or never",
+    )
+    cp.add_argument("--json", action="store_true", help="print the comparison as JSON")
 
     pr = sub.add_parser("probe", help="check a live OpenAI-compatible endpoint")
     pr.add_argument(
@@ -118,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pr.add_argument(
         "--api",
-        choices=("chat", "responses", "both"),
+        choices=("chat", "responses", "both"),  # probe.API_MODES (imported lazily)
         default="chat",
         help="API to probe: /chat/completions (default), /responses (OpenAI Responses API), or both",
     )
@@ -215,6 +239,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="absolute URL the site will be published at; adds canonical and preview links and a sitemap.xml",
     )
+    m.add_argument(
+        "--attempts",
+        type=Path,
+        default=None,
+        help=(
+            "the latest nightly attempt (written by scripts/validate_nightly.py --attempt-out): when each engine "
+            "was last attempted and how that went. It never changes when an engine was last tested"
+        ),
+    )
 
     v = sub.add_parser("validate", help="validate fixtures against the spec")
     v.add_argument("paths", nargs="*", type=Path, help="fixture files/dirs (default: the fixtures root)")
@@ -224,10 +257,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _engine_arg(value: str) -> str:
-    from canitoolcall.adapters import ENGINES, is_adapter_spec
+    from canitoolcall.adapters import ENGINES, engine_name, is_adapter_spec
 
-    if value in ENGINES or is_adapter_spec(value):
+    if is_adapter_spec(value):
         return value
+    if name := engine_name(value):
+        return name
     raise argparse.ArgumentTypeError(f"unknown engine {value!r} (choose from {', '.join(sorted(ENGINES))})")
 
 
@@ -273,6 +308,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             ids=tuple(args.id),
             jobs=args.jobs,
             validate=not args.no_validate,
+            track=args.track,
         )
         results = run(cfg)
     except WorkerError as e:
@@ -293,7 +329,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     except (FixtureValidationError, ValueError, FileNotFoundError) as e:
         print(f"canitoolcall run: {e}", file=sys.stderr)
         return EXIT_ERROR
-    path = results.write(cfg.out_dir / results.default_filename())
+    path = results.write(results.output_path(cfg.out_dir))
     summary = results.summary()
     totals = summary["totals"]
     print(f"{results.engine.name} {results.engine.version}: {len(results.cases)} case(s) -> {path}")
@@ -303,10 +339,35 @@ def cmd_run(args: argparse.Namespace) -> int:
     return EXIT_FAILURES if totals["fail"] or totals["error"] else EXIT_OK
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    from canitoolcall.adapters import engine_name
+    from canitoolcall.compare import compare_runs, load_runs, pair_runs, render_text, report
+
+    try:
+        engines = {engine_name(e) or e for e in args.engine}
+        pairs = pair_runs(load_runs(args.base), load_runs(args.head), engines)
+        found = [compare_runs(b, h, families=args.family, models=args.model) for b, h in pairs]
+    except (OSError, ValueError) as e:
+        print(f"canitoolcall compare: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(
+        json.dumps(report(found), indent=2, ensure_ascii=False) if args.json else "\n\n".join(map(render_text, found))
+    )
+    failed = {"breaking": any(c.breaking for c in found), "any": any(c.changes for c in found), "never": False}
+    return EXIT_FAILURES if failed[args.fail_on] else EXIT_OK
+
+
 def cmd_probe(args: argparse.Namespace) -> int:
     import os
 
-    from canitoolcall.probe import ProbeRequestError, check_reachable, insecure_key_transport, probe, safe_url
+    from canitoolcall.probe import (
+        API_MODES,
+        ProbeRequestError,
+        check_reachable,
+        insecure_key_transport,
+        probe,
+        safe_url,
+    )
 
     api_key = os.environ.get(args.api_key_env) or None
     if api_key and insecure_key_transport(args.base_url) and not args.allow_insecure:
@@ -328,7 +389,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         stream_modes=(False,) if args.no_stream else (False, True),
         timeout_s=args.timeout,
         concurrency=args.concurrency,
-        apis=("chat", "responses") if args.api == "both" else (args.api,),
+        apis=API_MODES[args.api],
     )
     destination = args.summary_json or args.json
     to_stdout = str(destination) == "-"
@@ -359,13 +420,21 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_matrix(args: argparse.Namespace) -> int:
-    from canitoolcall.matrix import no_results_hint, render_site, results_files
+    from canitoolcall.matrix import load_attempt, no_results_hint, render_site, results_files
 
     if args.results.is_dir() and not results_files(args.results):
         print(f"canitoolcall matrix: {no_results_hint(args.results)}", file=sys.stderr)
         return EXIT_ERROR
     try:
-        index = render_site(args.results, args.out, args.templates, fixtures_dir=args.fixtures, site_url=args.site_url)
+        attempt = load_attempt(args.attempts) if args.attempts is not None else None
+        index = render_site(
+            args.results,
+            args.out,
+            args.templates,
+            fixtures_dir=args.fixtures,
+            site_url=args.site_url,
+            attempt=attempt,
+        )
     except (FileNotFoundError, ValueError) as e:
         print(f"canitoolcall matrix: {e}", file=sys.stderr)
         return EXIT_ERROR
@@ -444,6 +513,7 @@ def cmd_engines(args: argparse.Namespace) -> int:
 
 COMMANDS = {
     "run": cmd_run,
+    "compare": cmd_compare,
     "probe": cmd_probe,
     "matrix": cmd_matrix,
     "lookup": cmd_lookup,

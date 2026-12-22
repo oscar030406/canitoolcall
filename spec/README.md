@@ -1,4 +1,4 @@
-# CanIToolCall fixture spec v0.1
+# CanIToolCall fixture spec v0.2
 
 A **fixture** is one raw model output together with the tools offered and the parse a correct engine must produce. Fixtures are language-neutral JSON Lines files, so any harness (Python, Rust, TypeScript, Go) can replay them.
 
@@ -206,6 +206,26 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 | 0.2 | Optional `assumes` and `finish` fields ([#9](https://github.com/redd34/canitoolcall/issues/9)). A 0.1 fixture is a valid 0.2 fixture. |
 | 0.1 | First published version. |
 
+## Results files and run identity
+
+`canitoolcall run` writes one results file per run ([`results.schema.json`](results.schema.json)) to `<out>/<engine>-<version>.json`. If that file already holds an earlier run, the new run goes to `<engine>-<version>-<first 12 characters of run_id>.json`, so both are kept. `canitoolcall matrix` still shows the latest run of each engine@version, but refuses a directory in which a `release` and a `development` run share one.
+
+Results `schema_version` 0.2 adds optional identity fields to `run`. A 0.1 report is a valid 0.2 report. Readers treat a missing or `null` field as unknown and never fill it in.
+
+| Field | Meaning and source |
+|---|---|
+| `run_id` | Random 32-hex id of this replay, so runs that share an engine version stay distinct |
+| `track` | `release` when the engine reports its adapter's pinned version (the release columns), `development` when the version is a PEP 440 `.dev` build or `canitoolcall run --track development` says so (the upstream-PR verifiers do), otherwise `null` |
+| `suite_commit`, `suite_dirty` | `git rev-parse HEAD` of the canitoolcall checkout that ran, and whether tracked files had uncommitted changes. Both `null` for an installed package (use `canitoolcall_version`) or without git |
+| `dependencies_digest` | sha256 over the sorted, newline-joined `name==version` (names normalized) of every distribution the engine interpreter can import, except canitoolcall. The worker computes it with the standard library |
+| `families_digest` | sha256 over the selected family slugs and their canonical `family.json` (`null` for a missing one) |
+| `selection` | The `families`, `tags` and `ids` filters; an empty list means no filter. Fixture paths are not recorded. The selected IDs are the cases' `fixture_id` values |
+| `checks` | The check registry in reporting order. With `normalization`, it is the check policy |
+
+Fields from 0.1 complete the identity: `canitoolcall_version`, `engine` (`version`, `commit`, `details` with key dependency pins), `run.platform` (OS and architecture), `run.python` (the engine interpreter), `run.fixtures_digest`, `run.strategies` and `run.synthetic_strategies`. No username, hostname, path or environment variable value is recorded.
+
+Two runs are comparable fixture by fixture when they agree on `fixtures_digest`, `families_digest`, `strategies`, `synthetic_strategies`, `normalization` and `checks`, and come from the same suite (`suite_commit` with `suite_dirty` false, or else `canitoolcall_version`). Engine versions, `track`, `platform`, `python` and `dependencies_digest` say what differs between the two engines. If a field is unknown on either side, the comparison is unverified.
+
 ## `matrix.json`
 
 `canitoolcall matrix` writes `matrix.json` next to the site (published at <https://redd34.github.io/canitoolcall/matrix.json>). `canitoolcall lookup` reads it, and other tools may too. Its schema is [`matrix.schema.json`](matrix.schema.json).
@@ -214,9 +234,11 @@ Strict equality gives `pass`. Soft-only equality gives `soft_pass`, which the ma
 |---|---|
 | `schema_version` | `MAJOR.MINOR` string, currently `"1.4"` |
 | `canitoolcall_version` | version of the tool that built it |
+| `generated_at` | ISO 8601 UTC time of the build (since 1.4) |
 | `families` | family slugs |
 | `family_info` | optional `{slug: {name, models}}` (display name, HF repo ids from `family.json` and the fixtures); present when the corpus was available at build time |
-| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at` |
+| `engines` | one entry per column: `name`, `version`, `commit`, `run_started_at`, `run_finished_at`, and since 1.4 `data`, the site-relative path of the published results file |
+| `freshness` | since 1.4: per engine, how old its evidence is and what the latest nightly attempt did (see below) |
 | `cells` | one per family and engine: `status` (worst over supported cases), `counts` per status, `pass_rate` (strict pass over supported cases, `null` if none), `stress_failures`, per-check `checks`, `unsupported_reasons` (since 1.4, below), `run_at` (ISO 8601 time the run finished; pick an engine's newest version by this, not by the version string, which may be a commit hash), `page` (site-relative cell page), and optional `models`: `{repo: {status, counts, pass_rate, unsupported_reasons?, evidence?, page?}}` over the cases whose fixture lists that repo in its `models` (a fixture listing several models counts for each; published only for a verified selection with complete model metadata) |
 
 Versioning rule: adding optional fields is a minor bump; removing or renaming a field, or changing its meaning, is a major bump. Readers must ignore unknown fields and must reject an unknown major version.
@@ -259,6 +281,9 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `unsupported_reasons` | Why the scope's unsupported cases were not replayed (see "Unsupported reasons (1.4)"). |
 | `fixtures_digest_matches` | `true` for a verified run, `false` for a mismatch and `null` when unknown. |
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
+| `report_url` | A GitHub new-issue link for the [result mismatch form](../.github/ISSUE_TEMPLATE/result_mismatch.yml), prefilled with this row's family, model (if named), engine, version and commit, run date, status and scope. The page link is included only when it is on the published site, never for a local or other matrix location. Opening it sends nothing; the person reviews the draft and submits it, or not. |
+
+At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. When the engine was given as an alias such as `llama.cpp` or `mlx-lm`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers (see the [README](../README.md#faq)).
 
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
 
@@ -268,6 +293,25 @@ Cells and model rows list `unsupported_reasons`: `[{code, reason, count}]`, one 
 
 In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons` for its scope. A code this version does not know becomes `unknown`. An older matrix without the field gives one `{"code": "unknown", "reason": null, "count": N}` entry when it has N unsupported cases.
 
+### Freshness and attempts (1.4)
+
+`freshness.engines` has one entry per engine name, covering every engine with a column and every engine the latest attempt included. Agents cite the run date, so read these fields before citing a result.
+
+| Field | Meaning |
+|---|---|
+| `last_tested_at` | The newest `run_finished_at` of the engine's columns. Only results files set it, so a failed attempt never refreshes it. `null` when the matrix has no evidence for the engine. |
+| `last_attempted_at` | When the latest nightly attempt was recorded (after all engine jobs ended). `null` when unknown, for example in a local build. |
+| `last_attempt` | `published` (this attempt's report is the evidence), `withheld` (the report validated, but another engine failed, so the night published nothing new), `failed` (setup, replay or report validation failed) or `unavailable` (the engine cannot run on the nightly platform: mlx-lm on Linux). `null` when unknown. |
+| `status` | At `generated_at`: `unavailable` without evidence, `stale` when `last_tested_at` is more than `stale_after_hours` older, else `fresh`. |
+
+`stale_after_hours` is 72. A healthy nightly keeps evidence under about 30 hours old (03:17 UTC start, up to two hours of replay, and scheduled runs that GitHub may start late). One failed night takes it to about 54 hours, so 72 hours lets one bad night pass, since the failed attempt is reported separately, and marks the engine stale after a second night without new evidence. A static page cannot update its own status, so recompute it against your clock: `lookup` (CLI and MCP) does, and returns each row's `freshness` with `freshness_checked_at`, `stale_after_hours`, `generated_at` and `unavailable_engines`. For a matrix older than 1.4, lookup derives `last_tested_at` from the runs and leaves the attempt fields `null`.
+
+`canitoolcall matrix --attempts FILE` supplies the attempt. `scripts/validate_nightly.py --attempt-out FILE` writes it: `{"attempted_at", "url"?, "engines": {name: outcome}}`. The build refuses a record that says an engine was `published` without a run for it, or that is older than an engine's evidence.
+
+`scripts/carry_forward.py --site URL_OR_DIR --out DIR` copies the results files a 1.4 site lists in `engines[].data`, byte for byte. It refuses any file that is not the run the matrix lists. Rebuilding from those files with a new attempt record changes the attempt fields and nothing else about the evidence.
+
+The nightly workflow does not pass an attempt record yet, so the published matrix has `null` attempt fields and a failed night still publishes nothing ([publishing notes](../docs/PUBLISHING.md#troubleshoot-a-stopped-nightly)). Staleness works without it.
+
 ## `badges/`
 
 `canitoolcall matrix` also writes [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON next to the site. This layout is a stable public contract (READMEs embed these URLs); changing it needs a changelog entry. The directory is rebuilt on every build, so files for removed engines or families disappear.
@@ -276,12 +320,17 @@ In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons
 |---|---|
 | `badges/<engine>/<family>.json` | one cell of the engine's newest version |
 | `badges/<engine>.json` | summary of the engine's supported families |
+| `badges/<engine>/<family>/<model>.json` | one model of that cell, from its `cells[].models` row |
+| `badges/<engine>/<family>/<model>.html` | a link page that redirects to the model's page (or, without a verified row, the cell's page) |
 
-Every file has exactly the fields `schemaVersion` (`1`), `label`, `message` and `color`.
+`<model>` is the model page's file name without `.html`: the sanitized repository ID, a hyphen and the first 12 hex digits of its SHA-256. Every model in the cell's rows or in `family_info` gets both files.
+
+Every JSON file has exactly the fields `schemaVersion` (`1`), `label`, `message` and `color`.
 
 - Cell: `label` is `<family> on <engine>`; `message` is `<status> · <P>/<N> strict pass` (P strict passes over N supported cases; `<status>` is `pass`, `soft pass`, `fail` or `error`, the worst over supported cases), or just `unsupported` when N is 0.
 - Engine: `label` is the engine name; `message` is `<P>/<N> families pass` over supported families, or `unsupported`.
-- `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey.
+- Model: `label` is `<repository name without org> on <engine>`; `message` is `<status> · <S>/<T> scored · <basis>`, where S counts the row's `pass`, `soft_pass` and `fail` cases, T all of its cases, and `<basis>` is the row's `evidence.basis` (`direct`, `shared` or `mixed`). With S = 0 the basis is omitted (`unsupported · 0/22 scored`). Without a row, `message` is `unverified` when `fixtures_digest_matches` is false and `no model result` otherwise.
+- `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey. A model badge with basis `shared` and status `pass` or `soft pass` is blue, and a model badge without a row is lightgrey.
 - Only the newest version of each engine (latest `run_at`, as in `cells`) has badges; the URL does not contain the version.
 
 ## Probe summary JSON
@@ -301,7 +350,9 @@ Each row identifies a built-in `scenario_id`, an `api` (`chat` or `responses`), 
 together are unique. For the current scenario list and validation, see
 [`summary_report`](../src/canitoolcall/probe_summary.py).
 
-A `scenario` row judges one request. A `stream_equals_nonstream` row has `stream: true`
+A `scenario` row judges one request, except `call-id-roundtrip`, which judges a
+two-request sequence: the first reply's call IDs, then the reply to scripted
+results sent back under those IDs. Its comparison uses the first replies. A `stream_equals_nonstream` row has `stream: true`
 and compares the structure of the two replies. It adds one check without sending
 another request. A structural match can pass when a value is wrong. Request errors
 count as `error` and skip the comparison. Warnings do not change counts. The Action

@@ -42,6 +42,13 @@ def test_accepts_parser_failures_and_unsupported(reports: Path, capsys: pytest.C
     assert "5 parser failures, 0 harness errors" in output
 
 
+def test_engine_test_counts_beside_reports_are_ignored(reports: Path) -> None:
+    # The nightly job uploads engine-tests/<engine>.json with the reports; only top-level files are results.
+    (reports / "engine-tests").mkdir()
+    (reports / "engine-tests" / "vllm.json").write_text('{"engine": "vllm", "executed": 22}')
+    assert "6 engine reports" in validate_nightly.validate_nightly(reports, [])
+
+
 def test_optional_requires_explicit_skip(reports: Path, capsys: pytest.CaptureFixture[str]) -> None:
     args = ["--results", str(reports)]
     skip = ["--skip", "mlx_lm"]
@@ -119,3 +126,34 @@ def test_malformed_report(reports: Path, capsys: pytest.CaptureFixture[str]) -> 
     (reports / "vllm.json").write_text("{")
     assert validate_nightly.main(["--results", str(reports)]) == 1
     assert "vllm.json: cannot load report" in capsys.readouterr().err
+
+
+def _attempt(reports: Path, *args: str) -> tuple[int, dict]:
+    out = reports.parent / "attempt.json"
+    code = validate_nightly.main(["--results", str(reports), "--attempt-out", str(out), *args])
+    return code, json.loads(out.read_text())
+
+
+def test_attempt_record_for_a_complete_night(reports: Path) -> None:
+    (reports / "mlx_lm.json").unlink()
+    code, record = _attempt(reports, "--skip", "mlx_lm", "--attempt-url", "https://github.com/o/r/actions/runs/1")
+    assert code == 0 and record["url"] == "https://github.com/o/r/actions/runs/1"
+    assert record["engines"] == {e: "unavailable" if e == "mlx_lm" else "published" for e in ENGINES}
+    assert record["attempted_at"].endswith("Z")
+
+
+def test_attempt_record_withholds_an_incomplete_night(reports: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (reports / "ollama.json").unlink()
+    (reports / "vllm.json").write_text("{")
+    code, record = _attempt(reports)
+    assert code == 1
+    assert record["engines"]["ollama"] == record["engines"]["vllm"] == "failed"
+    assert {e for e, o in record["engines"].items() if o == "withheld"} == ENGINES.keys() - {"ollama", "vllm"}
+    err = capsys.readouterr().err
+    assert "vllm.json: cannot load report" in err and "Also: missing report(s): ollama" in err
+
+
+def test_attempt_record_withholds_when_an_engine_job_failed(reports: Path) -> None:
+    code, record = _attempt(reports, "--engine-jobs", "failure")
+    assert code == 0  # the workflow reports the job result itself
+    assert set(record["engines"].values()) == {"withheld"}

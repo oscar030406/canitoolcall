@@ -195,17 +195,27 @@ llama.cpp ships the Nano template as
 
 | Engine (pin) | Tool parser | Reasoning parser |
 |---|---|---|
-| vLLM v0.34.0 (`62d4bc3`) | `qwen3_coder` → `Qwen3EngineToolParser` ([`vllm/tool_parsers/__init__.py#L210-L213`](https://github.com/vllm-project/vllm/blob/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca/vllm/tool_parsers/__init__.py#L210-L213)) | `nemotron_v3` → `NemotronV3ParserReasoningAdapter` ([`vllm/reasoning/__init__.py#L143-L146`](https://github.com/vllm-project/vllm/blob/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca/vllm/reasoning/__init__.py#L143-L146)); grammar [`vllm/parser/nemotron_v3.py`](https://github.com/vllm-project/vllm/blob/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca/vllm/parser/nemotron_v3.py): `qwen3_config` with `strip_trailing_reasoning_whitespace=True`, and reasoning/content swapped when `enable_thinking=false` and the content is empty. `nemotron_v3.py` and both adapter modules are byte-identical to v0.30.0; the inherited `Qwen3Parser` gained a streaming argument-value extender |
+| vLLM v0.35.0 (`4cc0dd4`) | `qwen3_coder` → `Qwen3EngineToolParser` ([`vllm/tool_parsers/__init__.py#L206-L209`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/tool_parsers/__init__.py#L206-L209)) | `nemotron_v3` → `NemotronV3ParserReasoningAdapter` ([`vllm/reasoning/__init__.py#L143-L146`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/reasoning/__init__.py#L143-L146)); grammar [`vllm/parser/nemotron_v3.py`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/parser/nemotron_v3.py): `qwen3_config` with `strip_trailing_reasoning_whitespace=True`, and reasoning/content swapped when `enable_thinking=false` and the content is empty. `nemotron_v3.py` has the same code as v0.30.0 (v0.35.0 edits only its docstring markup) and both adapter modules are byte-identical to v0.30.0; the inherited `Qwen3Parser` gained a streaming argument-value extender in v0.34.0 |
 | SGLang (links are to the v0.5.20 source; the pin is now 1.0.0, which has the same parser names and classes and gave the same replay counts as 0.5.23, see below) | `qwen3_coder` → `Qwen3CoderDetector` ([`function_call_parser.py#L98`](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/function_call/function_call_parser.py#L98)) | `nemotron_3` → `Nemotron3Detector` ([`reasoning_parser.py#L1018-L1043`](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/parser/reasoning_parser.py#L1018-L1043), registered at [#L2190](https://github.com/sgl-project/sglang/blob/94602c9c2b7cbdb8efd5c52802dac6a1c180089e/python/sglang/srt/parser/reasoning_parser.py#L2190)): `<think>`/`</think>`, `tool_start_token="<tool_call>"`, default from `enable_thinking` |
 | llama.cpp `a25c9865` | specialized handler "Qwen3-Coder", selected from the template ([`common/chat.cpp#L1212-L1220`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/common/chat.cpp#L1212-L1220): "Qwen3-Coder XML tool calls, also used by Nemotron Nano 3, …"). Tests: [`tests/test-chat.cpp#L2686-L2687`](https://github.com/ggml-org/llama.cpp/blob/a25c9865fe03c954c93fd755b5d79ae86ba99750/tests/test-chat.cpp#L2686-L2687) | same handler |
 | Ollama `7af39318` | `nemotron-3-nano` and `nemotron-3.5-nano` both construct `Nemotron3NanoParser` ([`model/parsers/parsers.go#L84-L85`](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/model/parsers/parsers.go#L84-L85)), which wraps `Qwen3CoderParser` ([`model/parsers/nemotron3nano.go`](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/model/parsers/nemotron3nano.go)). `create/metadata.go` picks the name for `nemotron_h` architectures, `nemotron-3.5-nano` only when the template contains `{reasoning effort: efficient}` (Ultra) ([#L187-L201](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/create/metadata.go#L187-L201), [#L238-L239](https://github.com/ollama/ollama/blob/7af393188defd52d370464de0d2064649cab9b41/create/metadata.go#L238-L239)) | built in (`Nemotron3NanoParser`) |
 | transformers 5.27.1 | none: no Nemotron 3/3.5 text repo ships a `response_template` (only the Gemma 4 based Bolt does), so the adapter reports `unsupported` | |
-| mlx-lm v0.32.2 (`93e6d4a`) | not wired up, so the adapter reports `unsupported`. `_infer_tool_parser` returns `qwen3_coder` when the chat template contains `<tool_call>\n<function=` ([`mlx_lm/tokenizer_utils.py#L647-L652`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L647-L652)); all five templates at the pinned revisions contain that string and none of the markers of the earlier branches. Run on 2026-12-15 (mlx-lm 0.32.2, macOS arm64): `mlx_lm.tokenizer_utils.load` and a direct `_infer_tool_parser` call both select `qwen3_coder` for all five. The adapter gets a mapping only once the corpus is replayed through it | not checked |
+| mlx-lm v0.32.2 (`93e6d4a`) | `qwen3_coder` (`mlx_lm/tool_parsers/qwen3_coder.py`), inferred from the template: no repo sets `tool_parser_type` and the `nemotron_h` model module has no `TOKENIZER_DEFAULTS`, so `_infer_tool_parser` decides, and it returns `qwen3_coder` when the chat template contains `<tool_call>\n<function=` ([`mlx_lm/tokenizer_utils.py#L647-L652`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L647-L652)). Run on 2026-12-21 (mlx-lm 0.32.2, mlx 0.32.4, macOS arm64, `HF_HUB_OFFLINE=1`) on all five pinned revisions: `mlx_lm.utils.load_tokenizer` gave `init_kwargs["tool_parser_type"] == "qwen3_coder"`, a direct `_infer_tool_parser` call gave `qwen3_coder`, `_tokenizer_defaults` gave `None`, and the chat template sha256 matched the table above | no reasoning parser names: `_infer_thinking` picks `<think>`/`</think>` (ids 12/13) from the vocab for all five, and in the replays `ResponseGenerator._tokenize` returned the initial state `reasoning` with thinking on (prompt ending `<think>\n`) and `normal` with `enable_thinking=false` (prompt ending `<think></think>`) |
 
-**Replay status.** The vLLM and SGLang mappings were replayed (below). The llama.cpp and Ollama mappings were read in
-source at the pins and are reported `supported`, but this corpus has **not yet been replayed** through either engine,
-so no result counts exist for them. mlx-lm (0.32.2) and transformers (5.23.0, and again 5.27.1) were run on 2026-12-15 and report all 33
-fixtures `unsupported`. No results snapshot for this family is committed under `results/` yet.
+**Replay status.** The [December 16 nightly](https://github.com/redd34/canitoolcall/actions/runs/49819865605)
+replayed all 33 fixtures on four engine paths on Linux x86_64. The other two adapters reported all 33 unsupported.
+The links below point to rolling Pages results. The counts describe that nightly. No Nemotron snapshot is committed under `results/` yet.
+
+| Engine and pin | Pass | Soft pass | Fail | Unsupported |
+|---|---:|---:|---:|---:|
+| [llama.cpp a25c9865](https://redd34.github.io/canitoolcall/cells/llamacpp/a25c9865/nemotron.html) | 11 | 13 | 9 | 0 |
+| [Ollama 7af39318](https://redd34.github.io/canitoolcall/cells/ollama/7af39318/nemotron.html) | 9 | 18 | 6 | 0 |
+| SGLang 1.0.0 | 3 | 19 | 11 | 0 |
+| vLLM 0.34.0 | 19 | 3 | 11 | 0 |
+| mlx-lm 0.32.2 | 0 | 0 | 0 | 33 |
+| transformers 5.27.1 | 0 | 0 | 0 | 33 |
+
+The mlx-lm row predates its adapter mapping. A replay on 2026-12-21 (mlx-lm 0.32.2, macOS arm64) gave `pass=6 soft_pass=23 fail=4` with none unsupported; see the mlx-lm observations below.
 
 **Official recommendations (model cards):**
 - Nemotron-3-Super-120B-A12B ([README.md#L279-L281](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/README.md#L279-L281)) and Nemotron-3.5-Lightning ([README.md#L295-L296](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/blob/a9904d24bcc1d289a1950fa9d2b978c47cf903b9/README.md#L295-L296)): vLLM `--reasoning-parser nemotron_v3 --tool-call-parser qwen3_coder`.
@@ -221,7 +231,7 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
   then `\n</parameter>`, so a value's own trailing `\n` and the wrapper `\n` are adjacent, and the report says the
   models **generate** only one of them. The parser strips exactly one leading and one trailing newline
   (`_trim_wrapping_newlines`, present at the pin:
-  [`vllm/parser/qwen3.py#L62-L68`](https://github.com/vllm-project/vllm/blob/62d4bc3c7e33b1b6c906e233e6af2d3506c482ca/vllm/parser/qwen3.py#L62-L68)),
+  [`vllm/parser/qwen3.py#L62-L68`](https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/parser/qwen3.py#L62-L68)),
   which is correct for the template's own rendering. The issue proposes a template change plus a no-trim converter.
   The `*-trailing-newline-string` fixtures are the template-rendered form (two newlines, recoverable); there is no
   `bug_report` fixture, because the issue quotes the parsed arguments, not the raw model output.
@@ -233,10 +243,10 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
   NVFP4): adding `--reasoning-config` with `--reasoning-parser nemotron_v3` returns every response as reasoning
   (`content: null`). The suite does not pass `--reasoning-config`, so the replays do not exercise it.
 
-The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. Only vLLM and
-SGLang have been replayed on this corpus: on 2026-12-15 (vLLM 0.34.0 and SGLang 0.5.23, macOS arm64), the 33
+The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. vLLM, SGLang
+and mlx-lm have been replayed on this corpus. On 2026-12-15 (vLLM 0.34.0 and SGLang 0.5.23, macOS arm64), the 33
 fixtures gave vLLM `pass=19 soft_pass=3 fail=11` and SGLang `pass=3 soft_pass=19 fail=11`, with the same 11 failing
-fixtures on both. The contributing session (commit `646d869`) reported the same counts on SGLang 0.5.20, and a replay on SGLang 1.0.0 on 2026-12-15 gave the same counts and the same status for every fixture. They are not
+fixtures on both. The contributing session (commit `646d869`) reported the same counts on SGLang 0.5.20, and a replay on SGLang 1.0.0 on 2026-12-15 gave the same counts and the same status for every fixture. So did a replay on vLLM 0.35.0 on 2026-12-21 against 0.34.0 on the same day. They are not
 backed by a committed `results/` snapshot. They show:
 
 | Fixture | Observation |
@@ -246,6 +256,19 @@ backed by a committed `results/` snapshot. They show:
 | every `*-truncated-*` cut inside or after a call (all but `v3-truncated-in-reasoning`, both variants) | both return the unfinished call (the `truncated-call-returned` policy finding of [`recovery.md`](recovery.md) §2) |
 | `*-trailing-newline-string` | both return `alpha\n\nomega\n` (one wrapper newline stripped; the rendered form of the vllm#62078 value is recovered) |
 | reasoning / content whitespace | SGLang keeps the `\n` before `</think>` and returns the `\n` markup after the calls as content (`soft_pass`); vLLM's `nemotron_v3` strips the trailing reasoning newline |
+
+**mlx-lm 0.32.2** (mlx 0.32.4, macOS arm64, `HF_HUB_OFFLINE=1`, 2026-12-21; `canitoolcall run --engine mlx_lm --family
+nemotron`): `pass=6 soft_pass=23 fail=4`, no `error` or `unsupported`. Every strategy (non-streaming and all eight
+streaming chunkings) gave the same status for every fixture. Not backed by a committed `results/` snapshot.
+
+| Fixture | Observation (mlx-lm) |
+|---|---|
+| `*-marker-in-arguments` (`fail`) | No call is returned and no exception is raised. The `<tool_call>` and `</tool_call>` marker tokens inside the value end the tool block: `parse_tool_call` gets the text up to `Wrap each call in <tool_call> and `, raises `ValueError: No function provided.`, and `ToolCallFormatter` logs a warning and drops the call ([`mlx_lm/server.py#L89-L97`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/server.py#L89-L97)). The rest of the value leaks: `, with <function=NAME> and <parameter=KEY> inside; reasoning goes in ` becomes content, and after the `<think>` token in the value `.\n</parameter>\n</function>\n</tool_call>\n` is appended to the reasoning |
+| `*-truncated-before-close-tool-call` (`fail`) | The call cut after `</function>` (no `</tool_call>`) is returned as complete (`get_weather {"city": "Berlin", "unit": "celsius"}`): at the end of generation `handle_completion` parses an unclosed tool block ([`server.py#L1666-L1668`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/server.py#L1666-L1668)), and the `qwen3_coder` regex only needs `</function>` (the `truncated-call-returned` finding of [`recovery.md`](recovery.md) §2) |
+| `*-truncated-in-parameter-value`, `v3-truncated-before-close-function` (`pass`) | The same end-of-generation parse raises `No function provided.` (no `</function>`), so no call is returned and the cut call text is dropped (content is `\n`) |
+| `*-truncated-second-parallel-call` (`soft_pass`) | The first, complete call is returned; the cut second one is dropped |
+| `*-python-literals`, `*-trailing-newline-string`, `*-schema-coercion` | Arguments match: `None` becomes `null` for the `["integer", "null"]` parameter, `False` becomes `false`, and the trailing-newline value is `alpha\n\nomega\n` |
+| reasoning / content whitespace (`soft_pass`, 23 fixtures) | The `\n` markup between and after the calls is returned as content (`\n\n` for one call). `nemotron-3` reasoning keeps its trailing `\n` (the template's `\n</think>`); `nemotron-3.5` reasoning has none. In `v3-no-call` and `v3-content-before-call` the content also keeps the `\n` after `</think>` |
 
 ## Fixtures (`fixtures/nemotron/`)
 

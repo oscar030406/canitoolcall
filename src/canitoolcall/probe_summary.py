@@ -15,6 +15,7 @@ SCENARIO_IDS = (
     "empty-args",
     "forced-tool-choice",
     "tool-result-followup",
+    "call-id-roundtrip",
     "reasoning-then-call",
 )
 _STATUSES = ("pass", "fail", "error", "skip")

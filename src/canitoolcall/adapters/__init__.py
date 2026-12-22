@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,19 @@ ENGINES: dict[str, str] = {
     "mlx_lm": "canitoolcall.adapters.mlx_lm:MlxLmAdapter",
 }
 """Engine name -> ``module:Class``. Core-owned; adapter builders never edit it."""
+
+ENGINE_ALIASES: dict[str, str] = {"mlx": "mlx_lm", "hf": "transformers", "huggingface": "transformers"}
+"""Common names (lowercase, punctuation removed) that are not just a respelling of a registry name."""
+
+
+def engine_name(name: str) -> str | None:
+    """The registry name for an engine name or common alias (``llama.cpp``, ``mlx-lm``, ``hf``), else None.
+
+    Case and punctuation are ignored, so ``llama-cpp``, ``llama_cpp`` and ``LlamaCpp`` are all ``llamacpp``.
+    """
+    key = re.sub(r"[^a-z0-9]", "", name.lower())
+    return ENGINE_ALIASES.get(key) or next((e for e in ENGINES if e.replace("_", "") == key), None)
+
 
 PYTHON_ENV = "CANITOOLCALL_{ENGINE}_PYTHON"
 """Per-engine interpreter override, e.g. ``CANITOOLCALL_VLLM_PYTHON``."""
@@ -124,6 +138,7 @@ def engine_python(engine: str, repo_root: Path | None = None) -> Path:
 
 __all__ = [
     "ENGINES",
+    "ENGINE_ALIASES",
     "PYTHON_ENV",
     "Adapter",
     "AdapterUnavailable",
@@ -131,6 +146,7 @@ __all__ = [
     "ReplayInput",
     "Support",
     "adapter_class",
+    "engine_name",
     "engine_python",
     "engine_setup",
     "is_adapter_spec",

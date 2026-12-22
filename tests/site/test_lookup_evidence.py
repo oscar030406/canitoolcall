@@ -123,3 +123,34 @@ def test_lookup_link_omits_matrix_credentials() -> None:
     source = "HTTPS://user:example@example.org/site/matrix.json?token=example#section"
     result = lookup(_matrix(), MODEL, base_url=page_base(source))
     assert result["cells"][0]["url"] == "https://example.org/site/" + MODEL_PAGE
+
+
+def test_lookup_report_url_links_only_public_pages(tmp_path: Path) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    from canitoolcall.lookup import DEFAULT_SITE
+    from canitoolcall.mismatch import PARAMS
+
+    def facts(base: str, query: str = MODEL) -> dict[str, str]:
+        (row,) = lookup(_matrix(), query, base_url=base)["cells"]
+        params = parse_qs(urlsplit(row["report_url"]).query, strict_parsing=True)
+        assert set(params) <= PARAMS
+        return {k: v[0] for k, v in params.items()}
+
+    public = facts(DEFAULT_SITE)
+    assert public == {
+        "template": "result_mismatch.yml",
+        "title": f"[mismatch] {MODEL} on engine 1.0",
+        "model": MODEL,
+        "family": "alpha",
+        "engine": "engine",
+        "pin": "1.0",
+        "run_date": "2026-01-01",
+        "status": "pass",
+        "scope": "model, shared evidence",
+        "page": DEFAULT_SITE + MODEL_PAGE,
+    }
+    assert facts(DEFAULT_SITE, "alpha")["scope"] == "family"
+    # A local or private matrix location never reaches the draft.
+    for base in (page_base(str(tmp_path / "matrix.json")), "https://internal.example/matrix/"):
+        assert "page" not in facts(base)

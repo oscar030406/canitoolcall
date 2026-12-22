@@ -21,7 +21,7 @@ These notes are the reference for writing fixtures. Every rendered example in th
 | [`nemotron`](nemotron.md) | NVIDIA Nemotron 3 and 3.5 (added 2026-11-19) | Nemotron-3-Nano-4B, 3-Nano-30B-A3B, 3-Super-120B-A12B, 3.5-Lightning-30B-A3B, 3-Ultra-550B-A55B | the `qwen3-xml` call block (`<tool_call>\n<function=NAME>\n<parameter=K>\nV\n</parameter>…`) + `<think>` pre-filled; before a call it closes with `\n</think>\n` (3) or `</think>\n` (3.5), before an answer with `\n</think>\n` (3) or a bare `</think>` (3.5) |
 | [`seed-oss`](seed-oss.md) | ByteDance Seed-OSS (added 2026-11) | Seed-OSS-36B-Instruct | `<seed:tool_call>\n<function=NAME>\n<parameter=K>V</parameter>…` + `<seed:think>`; non-string values are Python `str()` |
 
-Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (proposed, [#36](https://github.com/redd34/canitoolcall/issues/36)).
+Cross-family rules for malformed and truncated output are in [`recovery.md`](recovery.md) (accepted, [#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ### How currency was checked
 The HF API was queried by author on 2026-09-25, sorted by downloads and by creation date:
@@ -43,7 +43,7 @@ The HF API was queried by author on 2026-09-25, sorted by downloads and by creat
 
 | Engine | Version | Commit | Where parsers live |
 |---|---|---|---|
-| vLLM | v0.34.0 (2026-11-16) | `62d4bc3c7e33b1b6c906e233e6af2d3506c482ca` | Names in `vllm/tool_parsers/__init__.py` and `vllm/reasoning/__init__.py`. Most grammars are now in `vllm/parser/<family>.py`, which is the new "parser engine". The `*_tool_parser.py` classes are thin adapters over it. |
+| vLLM | v0.35.0 (2026-12-08) | `4cc0dd4cb95e7cbe783e2532778520cfda95b914` | Names in `vllm/tool_parsers/__init__.py` and `vllm/reasoning/__init__.py`. Most grammars are now in `vllm/parser/<family>.py`, which is the new "parser engine". The `*_tool_parser.py` classes are thin adapters over it. |
 | SGLang | v1.0.0 (2026-12-01) | `168f85b3a1d85935da845cef2dd7fdd777329db1` | `python/sglang/srt/function_call/function_call_parser.py` (`ToolCallParserEnum`), `python/sglang/srt/parser/reasoning_parser.py` (`DetectorMap`). With `deepseekv4`/`deepseekv41` the server parses output token ids through deepseek-recipe instead (`python/sglang/srt/entrypoints/openai/serving_deepseek_recipe.py`). v1.0.0 removed the tool-call parser names `qwen25` and `glm45` (`python/sglang/srt/arg_groups/choices.py`, `REMOVED_CHOICES`); `qwen` and `glm` name the same detectors |
 | llama.cpp | v0.5.0 (2026-09-23) | tag `v0.5.0` | `common/chat.cpp`, `common/chat-auto-parser*.cpp`, `common/chat-peg-parser.cpp`. There are no per-model format enums any more: formats are `PEG_SIMPLE`/`PEG_NATIVE`/`PEG_GEMMA4`/`PEG_MINIMAX_M3`, derived from the chat template. Test templates are in `models/templates/`. |
 | Ollama | v0.34.4 (2026-09-23) | tag `v0.34.4` | `model/parsers/parsers.go` (names such as `qwen3`, `qwen3.5`, `qwen3-coder`, `harmony`, `deepseek3`, `glm-4.7`, `gemma4`, `ministral`). Other families go through the generic template-driven `tools/` package. |

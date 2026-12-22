@@ -17,10 +17,11 @@ import http.client
 import ipaddress
 import os
 import socket
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from canitoolcall.lookup import DEFAULT_MATRIX, LookupFailure, clean, load_matrix, page_base
@@ -277,10 +278,16 @@ def tool_probe(
     stream: bool = True,
     timeout_s: float = 60.0,
     concurrency: int = 4,
+    api: str = "chat",
     *,
     policy: ProbePolicy | None = None,
+    cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
-    """Run ``canitoolcall probe`` against ``base_url`` if the operator's ``policy`` allows it; never returns the key.
+    """Run ``canitoolcall probe --api API`` against ``base_url`` if the operator's ``policy`` allows it; never
+    returns the key.
+
+    The policy is checked against ``base_url`` itself, so ``api`` (which only changes the path appended to it)
+    cannot widen or narrow what is reachable. Once ``cancelled`` is set no new request starts.
 
     The key (raw, ``Bearer`` form, base64 and percent-encoded) is removed from every string of the returned
     report, and keys shorter than 8 characters are never sent. Responses are capped at 8 MB and
@@ -288,6 +295,7 @@ def tool_probe(
     200 bytes.
     """
     from canitoolcall.probe import (
+        API_MODES,
         ProbeRequestError,
         ResponseLimits,
         check_base_url,
@@ -304,6 +312,8 @@ def tool_probe(
         raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S:g}]")
     if not 1 <= concurrency <= MAX_CONCURRENCY:
         raise ValueError(f"concurrency must be in [1, {MAX_CONCURRENCY}]")
+    if api not in API_MODES:
+        raise ValueError(f"api must be one of {', '.join(API_MODES)}")
     if not policy.target_allowed(base_url):
         raise ValueError(DENIED)
     api_key: str | None = None
@@ -331,12 +341,14 @@ def tool_probe(
             stream_modes=(False, True) if stream else (False,),
             timeout_s=timeout_s,
             concurrency=concurrency,
+            apis=API_MODES[api],
             opener=guarded_opener(connect),
             limits=ResponseLimits(
                 max_bytes=MAX_RESPONSE_BYTES,
                 deadline_s=2 * timeout_s,
                 error_bytes=MAX_ERROR_DETAIL,
                 ends_at=time.monotonic() + MAX_PROBE_S,
+                cancelled=cancelled,
             ),
         )
     except (ProbeRequestError, ValueError, http.client.HTTPException):
@@ -384,12 +396,18 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
     @server.tool(annotations=read_only)
     async def lookup(name: str, engine: str | None = None) -> dict[str, Any]:
         """Does a model family parse on an engine? `name` is a family slug, family name or model name
-        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine.
+        (e.g. "qwen3-hermes" or "Qwen/Qwen3.5-9B"); `engine` optionally limits to one engine and accepts
+        aliases such as "llama.cpp", "mlx-lm" or "hf" (engine_alias then says which engine was used).
+        Results are keyed by Hugging Face repo ID: `model` is the exact repo a name resolved to. An
+        ambiguous name, an Ollama tag ("qwen3:8b") or a quantized build ("...-GGUF", "Q4_K_M") is an
+        error that may list candidate repo IDs; they are candidates, not an answer.
         Check scope before quoting a verdict. Family rows cover the entire format. For a model row,
         evidence.basis distinguishes direct, shared, mixed or unscored cases. Null evidence means unknown.
         page_scope describes the linked page, which can be broader on older matrices.
         unsupported_reasons says why cases were not replayed: a code (missing_parser, unmapped_route,
-        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason."""
+        unavailable_assets, unsupported_assumption or unknown) with the adapter's recorded reason.
+        report_url opens a GitHub issue draft prefilled with the row's public facts; only the user may
+        review and submit it."""
         return await run(tool_lookup, source, name, engine)
 
     @server.tool(annotations=read_only)
@@ -416,19 +434,25 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
         stream: bool = True,
         timeout_s: float = 60.0,
         concurrency: int = 4,
+        api: Literal["chat", "responses", "both"] = "chat",
     ) -> dict[str, Any]:
-        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 9 built-in scripted
-        chat/completions calls with tool definitions (twice each when `stream` is true) to the
-        OpenAI-compatible server at `base_url` (e.g. http://localhost:8000/v1) using `model`.
-        Only call it for an endpoint the user named. The server's operator decides which targets are
-        reachable (loopback by default); anything else is refused. `api_key_env` is the NAME of an
-        environment variable the operator bound to exactly this `base_url`; it is sent only as the
-        Authorization header to it, never logged or returned. Omit it for no key. Returns
-        per-scenario outcomes."""
+        """Run the canitoolcall live probe. THIS SENDS REQUESTS to `base_url`: the 10 built-in scripted
+        scenarios with tool definitions, 11 requests per API because call-id-roundtrip sends inert scripted
+        tool results back in a second request, to the OpenAI-compatible server at `base_url`
+        (e.g. http://localhost:8000/v1) using `model`. `api` picks the endpoint: "chat" (default) POSTs to
+        `base_url`/chat/completions, "responses" to `base_url`/responses (OpenAI Responses API), "both" to
+        each. At most 11 requests for one API, 22 for "both"; twice that when `stream` is true (up to 44),
+        and the whole call stops after 5 minutes. Only call it for an endpoint the user named. The server's
+        operator decides which targets are reachable (loopback by default); anything else is refused.
+        `api_key_env` is the NAME of an environment variable the operator bound to exactly this `base_url`;
+        it is sent only as the Authorization header to it, never logged or returned. Omit it for no key.
+        Returns per-scenario outcomes, each with its `api`."""
         if probe_slots.locked():
             raise ToolError(f"{MAX_PARALLEL_PROBES} probes are already running; try again when one finishes")
-        async with probe_slots:
-            return await run(
+        await probe_slots.acquire()
+        cancelled = threading.Event()
+        work = asyncio.ensure_future(
+            run(
                 tool_probe,
                 base_url,
                 model,
@@ -436,8 +460,25 @@ def build_server(matrix: str | None = None, policy: ProbePolicy | None = None, *
                 stream,
                 timeout_s,
                 concurrency,
+                api,
                 policy=probe_policy,
+                cancelled=cancelled,
             )
+        )
+
+        def finished(task: asyncio.Future[dict[str, Any]]) -> None:
+            probe_slots.release()
+            if not task.cancelled():
+                task.exception()  # retrieved, so a call nobody awaits any more logs no warning
+
+        # A cancelled call starts no new request, and keeps its slot until its running requests have ended
+        # (each within its deadline), so cancelling and calling again cannot exceed MAX_PARALLEL_PROBES.
+        work.add_done_callback(finished)
+        try:
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     return server
 

@@ -1,5 +1,7 @@
 # Contributing to CanIToolCall
 
+Choose an ID from the [work backlog](WISHLIST.md) and check linked issues, existing PRs and dependencies before starting. The [roadmap](docs/ROADMAP.md) includes a handoff template and focused checks by work area.
+
 Thank you for helping. Most contributions fall into one of three kinds, and each fits in a single PR:
 
 1. **Add a model family.** This is the most common kind, and the rest of this guide centres on it.
@@ -74,6 +76,7 @@ Suppose the new family's slug is `acme`, for a model `acme-ai/Acme-3`. The PR co
 - [ ] `output_token_ids` and `tokenizer` are present wherever the source allows.
 - [ ] Re-running the generator leaves `git diff` clean.
 - [ ] `canitoolcall validate` reports 0 issues, and the full lint and test command passes.
+- [ ] `uv run python scripts/coverage_facts.py` has updated the corpus totals in `docs/coverage-facts.json` and reports nothing left to fix by hand (for example the fixture total in the README diagram and the family list).
 - [ ] `docs/formats/acme.md` cites the template and every engine parser by URL at a pinned revision.
 
 ## Fixture provenance rules
@@ -119,6 +122,8 @@ An adapter counts only if it runs **the engine's own parser code at a pinned ver
 5. **Test it.** Put the tests in `tests/adapters/test_<engine>.py`:
    - a fast test of `supports` and `parser_config` that needs no engine
    - `@pytest.mark.engine("<engine>")` tests that replay at least one fixture per supported family through the real worker
+
+   Run only that engine's marked tests, offline, with `HF_HUB_OFFLINE=1 uv run pytest -q --engine <engine>`. The nightly job for the engine runs the same command after setup and prefetch, and fails that step if none of the tests executed, so make sure your marked tests run once the env exists.
 
 Engine exceptions are **outcomes**: catch them and return `ParseResult(exception="Type: msg")`. Raise only for harness problems, which the runner records as `error`.
 

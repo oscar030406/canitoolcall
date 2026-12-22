@@ -167,7 +167,7 @@ def replay(root: Path, families: list[str], destination: Path, env: dict[str, st
     out = destination / "results"
     out.mkdir()
     command = [sys.executable, "-m", "canitoolcall", "run", "--engine", "ctc_revision_adapter:RevisionAdapter"]
-    command += ["--out", str(out), "--env", "HF_HUB_OFFLINE=1"]
+    command += ["--out", str(out), "--env", "HF_HUB_OFFLINE=1", "--track", "development"]
     for key, value in env.items():
         command += ["--env", f"{key}={value}"]
     for family in families:

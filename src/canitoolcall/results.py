@@ -20,7 +20,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-RESULTS_SCHEMA_VERSION = "0.1"
+RESULTS_SCHEMA_VERSION = "0.2"
 
 ReasonCode = Literal["missing_parser", "unmapped_route", "unavailable_assets", "unsupported_assumption", "unknown"]
 REASON_CODES: tuple[str, ...] = get_args(ReasonCode)
@@ -334,6 +334,35 @@ class RunInfo:
     synthetic_strategies: tuple[str, ...] = ()
     """Strategies that ran but do not count toward case status for this engine
     (see :func:`canitoolcall.chunking.synthetic_strategies`)."""
+    # Run identity (schema 0.2). ``None`` means unknown: absent from an older
+    # report, or not determinable when the run was made. Never guessed.
+    run_id: str | None = None
+    """Unique id of this replay; separates runs that share an engine version."""
+    track: str | None = None
+    """``release`` or ``development`` engine source (see spec/README.md)."""
+    suite_commit: str | None = None
+    """Git commit of the canitoolcall checkout that ran (None outside a git checkout)."""
+    suite_dirty: bool | None = None
+    """Whether that checkout had uncommitted changes to tracked files."""
+    dependencies_digest: str | None = None
+    """sha256 over the engine interpreter's installed ``name==version`` list."""
+    families_digest: str | None = None
+    """sha256 over the selected families' family.json records."""
+    selection: Mapping[str, tuple[str, ...]] | None = None
+    """The ``families``, ``tags`` and ``ids`` filters (empty: no filter)."""
+    checks: tuple[str, ...] | None = None
+    """Check registry in reporting order (with ``normalization``, the check policy)."""
+
+
+_RUN_FIELDS = frozenset(RunInfo.__dataclass_fields__)
+
+
+def _lists(selection: Mapping[str, Iterable[str]] | None) -> dict[str, list[str]] | None:
+    return None if selection is None else {k: list(v) for k, v in selection.items()}
+
+
+def _tuples(selection: Mapping[str, Iterable[str]] | None) -> dict[str, tuple[str, ...]] | None:
+    return None if selection is None else {k: tuple(v) for k, v in selection.items()}
 
 
 def _umask() -> int:
@@ -382,6 +411,8 @@ class RunResults:
                 **vars(self.run),
                 "strategies": list(self.run.strategies),
                 "synthetic_strategies": list(self.run.synthetic_strategies),
+                "selection": _lists(self.run.selection),
+                "checks": None if self.run.checks is None else list(self.run.checks),
             },
             "cases": [c.to_dict() for c in self.cases],
             "summary": self.summary(),
@@ -398,9 +429,11 @@ class RunResults:
             engine=EngineInfo(e["name"], e["version"], e.get("commit"), e.get("details") or {}),
             run=RunInfo(
                 **{
-                    **r,
+                    **{k: v for k, v in r.items() if k in _RUN_FIELDS},
                     "strategies": tuple(r["strategies"]),
                     "synthetic_strategies": tuple(r.get("synthetic_strategies") or ()),
+                    "selection": _tuples(r.get("selection")),
+                    "checks": None if r.get("checks") is None else tuple(r["checks"]),
                 }
             ),
             cases=tuple(CaseResult.from_dict(c) for c in d["cases"]),
@@ -409,6 +442,15 @@ class RunResults:
     def default_filename(self) -> str:
         """``<engine>-<version>.json`` with filesystem-unsafe characters replaced by ``_``."""
         return _SAFE_NAME.sub("_", f"{self.engine.name}-{self.engine.version}") + ".json"
+
+    def output_path(self, out_dir: Path) -> Path:
+        """Where to write this run in ``out_dir``: :meth:`default_filename`, or
+        ``<engine>-<version>-<run_id>.json`` when that name already holds another
+        run, so a second run of the same engine version never replaces the first."""
+        path = out_dir / self.default_filename()
+        if path.exists() and self.run.run_id:
+            path = path.with_name(f"{path.stem}-{_SAFE_NAME.sub('_', self.run.run_id[:12])}.json")
+        return path
 
     def write(self, path: Path) -> Path:
         """Write pretty, key-stable JSON atomically; returns ``path``.

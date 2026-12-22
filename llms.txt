@@ -1,28 +1,35 @@
 # CanIToolCall
 
-> A neutral conformance suite and public matrix for the tool-call and reasoning parsers of inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers, mlx-lm). It replays recorded model outputs through each engine's own parser code, offline, and checks every way of splitting the stream.
+> A neutral conformance suite and public matrix for the tool-call and reasoning parsers of inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers, mlx-lm). It replays fixtures through each engine’s own parser offline, using non-streaming and deterministic token splits.
 
 Use it to answer "will this model's tool calls parse correctly on this engine?", to test a live OpenAI-compatible server, or to verify a parser fix.
 
+## Look up evidence first
+- `uvx canitoolcall lookup google/gemma-4-31B-it --engine sglang --json` reads [matrix.json](https://redd34.github.io/canitoolcall/matrix.json) without a running inference server.
+- Report the tested pin, date, scope and counts. Exit 0 means the lookup succeeded. Inspect each cell’s status. Unsupported means no scored replay for that case. Check the recorded reason.
+- Model rows include shared-format fixtures. `evidence.basis` says whether the scored cases used this model as the reference (`direct`), another model with the same format (`shared`), or both (`mixed`). Do not claim direct coverage on shared evidence.
+
 ## Quick use
-- Look up a model: `uvx canitoolcall lookup deepseek-ai/DeepSeek-V3.2 --engine ollama --json`. Check each cell's scope before citing its status. A family fallback gives no model verdict. When present, `evidence.basis` distinguishes direct, shared, mixed and unscored cases. Include the engine pin, run date and result URL.
+- Look up a model: `uvx canitoolcall lookup deepseek-ai/DeepSeek-V3.2 --engine ollama --json`. Check each cell's scope before citing its status. A family fallback gives no model verdict. When present, `evidence.basis` distinguishes direct, shared, mixed and unscored cases. Include the engine pin, run date and result URL. If the row's `freshness.status` is `stale` or its `last_attempt` is `failed`, say how old the evidence is.
 - Check a server: `uvx canitoolcall probe --base-url http://localhost:11434/v1 --model qwen3:8b`
-- Ask from an agent over MCP: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp` (stdio; tools `lookup`, `list_families`, `list_engines`, `probe`; probe reaches loopback only and sends no API key unless the operator allows it with `--allow-base-url` / `--allow-api-key-env VAR=URL`; config in the README)
+- Ask from an agent over MCP: `uvx --from 'canitoolcall[mcp]' canitoolcall mcp` (stdio; tools `lookup`, `list_families`, `list_engines`, `probe`; probe reaches loopback only and sends no API key unless the operator allows it with `--allow-base-url` / `--allow-api-key-env VAR=URL`, and takes `api` = `chat` (default), `responses` or `both`; config in the README)
 - Check a server in GitHub Actions: `uses: redd34/canitoolcall@v0` ([docs](https://github.com/redd34/canitoolcall/blob/main/docs/github-action.md))
 - Matrix (every model family x engine): https://redd34.github.io/canitoolcall/
+- Compare two engine versions from a checkout: `uv run canitoolcall compare BASE HEAD [--model REPO] [--json]` ([guide](https://github.com/redd34/canitoolcall/blob/main/docs/comparing-versions.md)). Exit 1 means a case regressed or lost its verdict, 2 means the runs cannot be compared.
 - Verify an upstream parser fix PR: `uv run python scripts/verify_upstream_pr.py --engine sglang --pr <N> --family <slug>`
 - Diagnose a failure offline with the [read-only skill](https://github.com/redd34/canitoolcall/tree/main/skills/canitoolcall-diagnose) or [Python example](https://github.com/redd34/canitoolcall/tree/main/examples). The checkout CLI offers `probe --summary-json summary.json`. Keep detailed `--json` probe reports private.
-- For offline agent use from a checkout, follow the [Codex and Claude Code setup](https://github.com/redd34/canitoolcall/blob/main/docs/agent-clients.md). Use `mcp --lookup-only --matrix /absolute/path/to/matrix.json` to omit the probe tool. The 0.3.0 release lacks this flag.
+- For offline agent use from a checkout, follow the [Codex and Claude Code setup](https://github.com/redd34/canitoolcall/blob/main/docs/agent-clients.md). Use `mcp --lookup-only --matrix /absolute/path/to/matrix.json` to omit the probe tool. It needs 0.4.0 or later.
 
 ## Docs
 - [README](https://github.com/redd34/canitoolcall/blob/main/README.md): what it checks, results, FAQ
 - [AGENTS.md](https://github.com/redd34/canitoolcall/blob/main/AGENTS.md): guide for AI coding agents, including ready-made tasks and rules
 - [Fixture spec](https://github.com/redd34/canitoolcall/blob/main/spec/README.md): the language-neutral JSONL fixture format
 - [Format notes](https://github.com/redd34/canitoolcall/tree/main/docs/formats): the raw tool-call format of each model family, with sources
-- [Triage](https://github.com/redd34/canitoolcall/blob/main/results/2026-11-15/triage.jsonl): the classified cause of every failing case, with repro commands
+- [Triage](https://github.com/redd34/canitoolcall/blob/main/results/2026-11-15/triage.jsonl): November 15 snapshot classifications and repro commands, including pending investigations
 
 ## Contribute
 - Tell us your goal: https://github.com/redd34/canitoolcall/issues/new?template=agent_checkin.yml
-- Wishlist (wanted work, with sizes and acceptance criteria): https://github.com/redd34/canitoolcall/blob/main/WISHLIST.md
+- [Roadmap](https://github.com/redd34/canitoolcall/blob/main/docs/ROADMAP.md)
+- Work items with IDs, dependencies and acceptance criteria: https://github.com/redd34/canitoolcall/blob/main/WISHLIST.md
 - Agent tasks: https://github.com/redd34/canitoolcall/issues?q=is%3Aopen+label%3Aagent-task
 - Package: https://pypi.org/project/canitoolcall/ (Apache-2.0)

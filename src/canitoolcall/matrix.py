@@ -12,7 +12,7 @@ Reads ``results/*.json`` (spec/results.schema.json) and renders a static site:
 * ``models/<engine>/<version>/<family>/<model>-<hash>.html``: verified
   per-model results, with links back to matching fixtures in the family.
 * ``data/<file>.json``: the unmodified results files the site was built from.
-* ``matrix.json``: the aggregated grid, for badges and other tools.
+* ``matrix.json``: the aggregated grid and each engine's freshness, for badges and other tools.
 
 The matrix is built ONLY from real run files. The fixture corpus is read
 optionally, to show a failing fixture's raw output and expected parse next
@@ -35,7 +35,7 @@ import shlex
 import shutil
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -274,7 +274,18 @@ def _parse_time(ts: str) -> datetime:
 
 
 def build_matrix(runs: Sequence[RunResults]) -> Matrix:
-    """Aggregate runs into a Matrix (latest run wins per engine@version)."""
+    """Aggregate runs into a Matrix (latest run wins per engine@version).
+
+    Raises ``ValueError`` when release and development runs share an
+    engine@version: one must not stand in for the other. An unknown track
+    (older reports) conflicts with neither.
+    """
+    tracks: dict[tuple[str, str], set[str]] = {}
+    for run in runs:
+        if run.run.track is not None:
+            tracks.setdefault((run.engine.name, run.engine.version), set()).add(run.run.track)
+    if mixed := sorted(f"{n} {v}" for (n, v), t in tracks.items() if len(t) > 1):
+        raise ValueError(f"release and development runs share a version ({', '.join(mixed)}); build them separately")
     latest: dict[tuple[str, str], RunResults] = {}
     for run in runs:
         key = (run.engine.name, run.engine.version)
@@ -320,34 +331,46 @@ def _data_name(path: Path) -> str:
     return path.name[: -len(".gz")] if path.name.endswith(".gz") else path.name
 
 
+def load_results_file(path: Path) -> RunResults:
+    """Load and schema-check one ``*.json`` / ``*.json.gz`` results file.
+
+    Raises ``ValueError`` naming the file for anything that is not a valid results file.
+    """
+    import jsonschema  # lazy: the main env has it; engine venvs never import this module
+
+    schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
+    return _load_run(path, jsonschema.Draft202012Validator(schema))
+
+
+def _load_run(path: Path, validator: Any) -> RunResults:
+    try:
+        data = json.loads(read_results_text(path))
+    except (json.JSONDecodeError, OSError, EOFError) as e:
+        raise ValueError(f"{path}: invalid JSON: {e}") from e
+    errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
+    if errors:
+        first = errors[0]
+        more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+        raise ValueError(f"{path}: not a valid results file: {first.json_path}: {first.message}{more}")
+    try:
+        return RunResults.from_dict(data)
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError(f"{path}: {e}") from e
+
+
 def load_results(results_dir: Path) -> list[RunResults]:
     """Load and schema-check every ``*.json`` / ``*.json.gz`` in ``results_dir``.
 
     Raises ``FileNotFoundError`` if the directory does not exist, and
     ``ValueError`` naming the file for anything that is not a valid results file.
     """
-    import jsonschema  # lazy: the main env has it; engine venvs never import this module
+    import jsonschema  # lazy, as above
 
     if not results_dir.is_dir():
         raise FileNotFoundError(f"results directory {results_dir} does not exist")
     schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
-    runs: list[RunResults] = []
-    for path in results_files(results_dir):
-        try:
-            data = json.loads(read_results_text(path))
-        except (json.JSONDecodeError, OSError, EOFError) as e:
-            raise ValueError(f"{path}: invalid JSON: {e}") from e
-        errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
-        if errors:
-            first = errors[0]
-            more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
-            raise ValueError(f"{path}: not a valid results file: {first.json_path}: {first.message}{more}")
-        try:
-            runs.append(RunResults.from_dict(data))
-        except (KeyError, TypeError, ValueError) as e:
-            raise ValueError(f"{path}: {e}") from e
-    return runs
+    return [_load_run(path, validator) for path in results_files(results_dir)]
 
 
 # --------------------------------------------------------------------------- drill-down views
@@ -607,10 +630,14 @@ def cell_path(engine: str, version: str, family: str) -> str:
     return f"cells/{_safe(engine)}/{_safe(version)}/{_safe(family)}.html"
 
 
-def model_path(engine: str, version: str, family: str, model: str) -> str:
+def model_slug(model: str) -> str:
     """Keep a readable slug and distinguish IDs that collide after sanitizing or case folding."""
-    key = hashlib.sha256(model.encode("utf-8")).hexdigest()[:12]
-    return f"models/{_safe(engine)}/{_safe(version)}/{_safe(family)}/{_safe(model)[:96]}-{key}.html"
+    return f"{_safe(model)[:96]}-{hashlib.sha256(model.encode('utf-8')).hexdigest()[:12]}"
+
+
+def model_path(engine: str, version: str, family: str, model: str) -> str:
+    """Site-relative path of a model page."""
+    return f"models/{_safe(engine)}/{_safe(version)}/{_safe(family)}/{model_slug(model)}.html"
 
 
 _MODEL_MARKER = "<!-- CanIToolCall model evidence -->"
@@ -706,6 +733,105 @@ MATRIX_SCHEMA_VERSION = "1.4"
 """``matrix.json`` schema version (``MAJOR.MINOR``, see ``spec/README.md``)."""
 
 
+# --------------------------------------------------------------------------- freshness
+
+STALE_AFTER_HOURS = 72
+"""Evidence older than this is ``stale``.
+
+The nightly starts at 03:17 UTC, replays for up to two hours and deploys
+afterwards, and GitHub may start a scheduled run hours late. Healthy
+evidence is therefore up to about 30 hours old, and up to about 54 hours
+old after one failed or skipped night. 72 hours lets one bad night pass
+(the failed attempt is shown on its own) and marks an engine stale once a
+second consecutive night brings no new evidence.
+"""
+
+ATTEMPT_OUTCOMES: tuple[str, ...] = ("published", "withheld", "failed", "unavailable")
+"""What a nightly attempt did for one engine (spec/README.md, "Freshness and attempts")."""
+
+_ENGINE_NAME = re.compile(r"[a-z0-9_]+")
+DATA_PATH = re.compile(r"data/[A-Za-z0-9._-]+\.json")
+"""A published results file path that ``engines[].data`` may name (others are left out)."""
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """The latest nightly attempt, as recorded by ``scripts/validate_nightly.py --attempt-out``."""
+
+    at: str
+    outcomes: Mapping[str, str]
+    url: str | None = None
+
+
+def load_attempt(path: Path) -> Attempt:
+    """Read an attempt record; raises ``ValueError`` naming the problem."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"{path}: cannot read attempt record: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: attempt record is not an object")
+    at, engines, url = data.get("attempted_at"), data.get("engines"), data.get("url")
+    if not isinstance(at, str) or _parse_time(at).year == 1:
+        raise ValueError(f"{path}: attempted_at must be an ISO 8601 time")
+    if not isinstance(engines, dict) or not engines:
+        raise ValueError(f"{path}: engines must be a nonempty object")
+    for name, outcome in engines.items():
+        if not _ENGINE_NAME.fullmatch(name) or outcome not in ATTEMPT_OUTCOMES:
+            raise ValueError(f"{path}: invalid attempt outcome {name!r}: {outcome!r}")
+    if url is not None and (not isinstance(url, str) or _http_url(url) is None):
+        raise ValueError(f"{path}: url must be an http(s) URL")
+    return Attempt(at, dict(sorted(engines.items())), url)
+
+
+def newest_test_times(entries: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """``engine -> newest finished_at`` over ``(engine, finished_at)`` pairs: when each engine was last tested."""
+    out: dict[str, str] = {}
+    for name, finished in entries:
+        if name not in out or _parse_time(finished) > _parse_time(out[name]):
+            out[name] = finished
+    return out
+
+
+def freshness_status(last_tested: str | None, at: datetime, stale_after_hours: float = STALE_AFTER_HOURS) -> str:
+    """``fresh``, ``stale`` (evidence older than the threshold at ``at``) or ``unavailable`` (no evidence)."""
+    if last_tested is None:
+        return "unavailable"
+    return "stale" if at - _parse_time(last_tested) > timedelta(hours=stale_after_hours) else "fresh"
+
+
+def engine_freshness(runs: Iterable[RunResults], attempt: Attempt | None, at: datetime) -> dict[str, dict[str, Any]]:
+    """Per engine: status at ``at``, last tested and last attempted times, and the last attempt's outcome.
+
+    ``last_tested_at`` comes only from results files, so an attempt can never refresh it.
+    """
+    tested = newest_test_times((r.engine.name, r.run.finished_at) for r in runs)
+    attempted = attempt.outcomes if attempt is not None else {}
+    return {
+        name: {
+            "status": freshness_status(tested.get(name), at),
+            "last_tested_at": tested.get(name),
+            "last_attempted_at": attempt.at if attempt is not None and name in attempted else None,
+            "last_attempt": attempted.get(name),
+        }
+        for name in sorted(tested.keys() | attempted.keys())
+    }
+
+
+def _check_attempt(attempt: Attempt, runs: Iterable[RunResults]) -> None:
+    """An attempt record must agree with the evidence it is published with."""
+    tested = newest_test_times((r.engine.name, r.run.finished_at) for r in runs)
+    for name, outcome in attempt.outcomes.items():
+        if outcome == "published" and name not in tested:
+            raise ValueError(f"attempt says {name} was published, but the results have no {name} run")
+        if name in tested and _parse_time(tested[name]) > _parse_time(attempt.at):
+            raise ValueError(f"the {name} results are newer than the attempt record ({attempt.at})")
+
+
+def _utc_iso(at: datetime) -> str:
+    return at.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _family_info(corpus: _Corpus) -> dict[str, Any]:
     """Display name and model repos per family, so ``lookup`` can resolve model names."""
     info: dict[str, Any] = {}
@@ -773,13 +899,20 @@ def matrix_json(
     fixture_models: Mapping[str, Sequence[str]] | None = None,
     *,
     verified_runs: Collection[tuple[str, str]] = (),
+    data_files: Mapping[tuple[str, str], str] | None = None,
+    attempt: Attempt | None = None,
+    generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """The aggregated grid as plain JSON (written to ``matrix.json``).
 
     ``fixture_models`` maps fixture ids to their ``models``. IDs alone cannot
     verify attribution. Only include (engine, version) in ``verified_runs``
     when the selected fixtures match the digest of that column's run.
+    ``data_files`` maps (engine, version) to the published results file.
+    ``generated_at`` (default: now) is the build time that ``freshness`` is judged at.
     """
+    at = generated_at or datetime.now(timezone.utc)
+    files = data_files or {}
 
     def attribution(cell: Cell) -> dict[str, Any]:
         verified = (cell.engine, cell.engine_version) in verified_runs
@@ -791,6 +924,7 @@ def matrix_json(
     return {
         "schema_version": MATRIX_SCHEMA_VERSION,
         "canitoolcall_version": __version__,
+        "generated_at": _utc_iso(at),
         "families": list(matrix.families),
         **({"family_info": dict(family_info)} if family_info else {}),
         "engines": [
@@ -800,9 +934,15 @@ def matrix_json(
                 "commit": r.engine.commit,
                 "run_started_at": r.run.started_at,
                 "run_finished_at": r.run.finished_at,
+                **({"data": f} if DATA_PATH.fullmatch(f := files.get((r.engine.name, r.engine.version), "")) else {}),
             }
             for r in matrix.runs
         ],
+        "freshness": {
+            "stale_after_hours": STALE_AFTER_HOURS,
+            **({"attempt_url": attempt.url} if attempt is not None and attempt.url else {}),
+            "engines": engine_freshness(matrix.runs, attempt, at),
+        },
         "cells": [
             {
                 "family": c.family,
@@ -869,8 +1009,15 @@ def render_site(
     *,
     fixtures_dir: Path | None = None,
     site_url: str | None = None,
+    attempt: Attempt | None = None,
+    generated_at: datetime | None = None,
 ) -> Path:
     """Render the static site; returns the path of ``index.html``.
+
+    ``attempt`` is the latest nightly attempt (``--attempts``). It sets only
+    when each engine was last attempted and how that went; when it was last
+    tested always comes from the results files. ``generated_at`` (default:
+    now) is the build time that staleness is judged at.
 
     ``fixtures_dir`` (default: :func:`default_fixtures_dir`) supplies model
     attribution and drill-down details. A missing corpus does not stop
@@ -882,8 +1029,9 @@ def render_site(
     ``robots.txt``: crawlers only read it at a host's root, which a project
     page under a path does not own.)
     """
-    from canitoolcall.badges import cell_snippets, write_badges  # badges -> lookup -> matrix
+    from canitoolcall.badges import cell_snippets, model_snippet, write_badges  # badges -> lookup -> matrix
     from canitoolcall.breakdowns import model_breakdown
+    from canitoolcall.mismatch import issue_url, pin
 
     base_url = _site_base_url(site_url)
     templates_dir = templates_dir or default_templates_dir()
@@ -892,6 +1040,9 @@ def render_site(
     files = results_files(results_dir)
     runs = load_results(results_dir)
     matrix = build_matrix(runs)
+    if attempt is not None:
+        _check_attempt(attempt, matrix.runs)
+    generated_at = generated_at or datetime.now(timezone.utc)
     corpus = _load_corpus(fixtures_dir)
     env = _environment(templates_dir)
 
@@ -910,7 +1061,6 @@ def render_site(
             (data_dir / name).write_text(read_results_text(path), encoding="utf-8")
         if matrix.run_for(run.engine.name, run.engine.version) is run:
             data_files[(run.engine.name, run.engine.version)] = f"data/{name}"
-    write_badges(matrix, out_dir)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     schema = default_spec_dir() / "matrix.schema.json"
     if schema.is_file():  # published at the schema's $id
@@ -918,8 +1068,17 @@ def render_site(
         shutil.copyfile(schema, out_dir / "spec" / "matrix.schema.json")
     fixture_models = {i: fx.models for i, fx in corpus.fixtures.items()}
     verified_runs = {(r.engine.name, r.engine.version) for r in matrix.runs if _digest_matches(r, corpus)}
-    document = matrix_json(matrix, _family_info(corpus), fixture_models, verified_runs=verified_runs)
+    document = matrix_json(
+        matrix,
+        _family_info(corpus),
+        fixture_models,
+        verified_runs=verified_runs,
+        data_files=data_files,
+        attempt=attempt,
+        generated_at=generated_at,
+    )
     (out_dir / "matrix.json").write_text(_pretty(document) + "\n", encoding="utf-8")
+    write_badges(matrix, out_dir, document)
 
     family_names = {slug: fam.name for slug, fam in corpus.families.items()}
     engine_checks = {
@@ -933,6 +1092,8 @@ def render_site(
         "status_values": [s.value for s in Status],
         "family_names": family_names,
         "site_url": base_url,
+        "freshness": document["freshness"],
+        "generated_at": document["generated_at"],
     }
 
     finder: dict[str, list[dict[str, Any]]] = {}
@@ -951,6 +1112,24 @@ def render_site(
         order = {Status.FAIL: 0, Status.ERROR: 1, Status.SOFT_PASS: 2, Status.UNSUPPORTED: 3, Status.PASS: 4}
         views.sort(key=lambda v: (order[v.status], v.fixture_id))
         rel = cell_path(cell.engine, cell.engine_version, cell.family)
+        commit = cell_run.engine.commit
+        facts = {
+            "family": cell.family,
+            "engine": cell.engine,
+            "pin": pin(cell.engine_version, commit),
+            "run_date": _date(cell.run_at),
+        }
+        page_ref = f"{base_url or ''}{rel}"
+        mismatch_urls = {
+            v.fixture_id: issue_url(
+                **facts,
+                fixture=v.fixture_id,
+                status=STATUS_LABELS[v.status.value],
+                scope="fixture",
+                page=f"{page_ref}#{v.anchor}",
+            )
+            for v in views
+        }
         page = out_dir / rel
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(
@@ -968,6 +1147,7 @@ def render_site(
                 have_corpus=bool(corpus.fixtures),
                 badges=cell_snippets(matrix, cell, base_url),
                 page_url=f"{base_url}{rel}" if base_url else None,
+                mismatch_urls=mismatch_urls,
                 **common,
             ),
             encoding="utf-8",
@@ -983,6 +1163,25 @@ def render_site(
                 raise ValueError(f"unexpected symlink in model page path: {row['page']}")
             model_pages.add(path)
             path.parent.mkdir(parents=True, exist_ok=True)
+            model_ref = f"{base_url or ''}{row['page']}"
+            model_urls = {
+                v.fixture_id: issue_url(
+                    **facts,
+                    fixture=v.fixture_id,
+                    model=model,
+                    status=STATUS_LABELS[v.status.value],
+                    scope=_fixture_scope(model, fixture_models[v.fixture_id][0]),
+                    page=model_ref,
+                )
+                for v in model_views
+            }
+            model_urls[""] = issue_url(
+                **facts,
+                model=model,
+                status=STATUS_LABELS[row["status"]],
+                scope=f"model, {row['evidence']['basis']} evidence",
+                page=model_ref,
+            )
             path.write_text(
                 _MODEL_MARKER
                 + "\n"
@@ -996,7 +1195,9 @@ def render_site(
                     breakdown=model_breakdown(cases, corpus.fixtures, syn),
                     views=model_views,
                     fixture_models=fixture_models,
+                    badge_snippet=model_snippet(matrix, cell, model, base_url),
                     page_url=f"{base_url}{row['page']}" if base_url else None,
+                    mismatch_urls=model_urls,
                     **common,
                 ),
                 encoding="utf-8",
@@ -1025,6 +1226,11 @@ def render_site(
         pages.extend(base_url + p.relative_to(out_dir).as_posix() for p in sorted(model_pages))
         (out_dir / "sitemap.xml").write_text(_sitemap(pages, latest), encoding="utf-8")
     return index
+
+
+def _fixture_scope(model: str, reference: str) -> str:
+    """Evidence basis of one fixture for ``model``, as the model page shows it."""
+    return "fixture, direct" if model == reference else f"fixture, shared format (reference {reference})"
 
 
 def _site_base_url(site_url: str | None) -> str | None:

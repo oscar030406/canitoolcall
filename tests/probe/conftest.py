@@ -53,6 +53,12 @@ class Canned:
     """Responses stream: arguments sent in ``response.function_call_arguments.done`` instead of the real ones."""
     omit_completed: bool = False
     """Responses stream: end without the ``response.completed`` event."""
+    call_ids: tuple[str, ...] = ()
+    """Call IDs sent instead of ``call_0``, ``call_1``, ... (e.g. duplicates)."""
+
+
+def _call_id(c: Canned, i: int) -> str:
+    return c.call_ids[i] if c.call_ids else f"call_{i}"
 
 
 def _chunks(text: str, n: int) -> Iterator[str]:
@@ -69,7 +75,7 @@ def render_json(c: Canned, model: str) -> dict[str, Any]:
         for i, (name, args) in enumerate(c.tool_calls):
             call: dict[str, Any] = {"type": "function", "function": {"name": name, "arguments": args}}
             if not c.omit_id:
-                call["id"] = f"call_{i}"
+                call["id"] = _call_id(c, i)
             msg["tool_calls"].append(call)
     finish = c.finish_reason or ("tool_calls" if c.tool_calls else "stop")
     return {
@@ -104,7 +110,7 @@ def render_sse(c: Canned, model: str) -> Iterator[str]:
         if not c.omit_index:
             head["index"] = i
         if not c.omit_id:
-            head["id"] = f"call_{i}"
+            head["id"] = _call_id(c, i)
         yield chunk({"tool_calls": [head]})
         for piece in _chunks(args, c.fragment):
             fn: dict[str, Any] = {"arguments": piece}
@@ -132,7 +138,7 @@ def _output_items(c: Canned) -> list[dict[str, Any]]:
     for i, (name, args) in enumerate(c.tool_calls):
         call: dict[str, Any] = {"type": "function_call", "id": f"fc_{i}", "name": name, "arguments": args}
         if not c.omit_id:
-            call["call_id"] = f"call_{i}"
+            call["call_id"] = _call_id(c, i)
         items.append({**call, "status": "completed"})
     return items
 
@@ -194,6 +200,9 @@ def _args(obj: dict[str, Any]) -> str:
     return json.dumps(obj, ensure_ascii=False)
 
 
+FOLLOWUP = "/followup"
+"""Suffix of the scenario id the mock gives the second request of a two-request scenario."""
+
 GOOD_ANSWERS: dict[str, Canned] = {
     "single-call": Canned(tool_calls=(("get_weather", _args({"city": "Paris"})),)),
     "parallel-calls": Canned(
@@ -225,6 +234,10 @@ GOOD_ANSWERS: dict[str, Canned] = {
     "empty-args": Canned(tool_calls=(("get_server_time", "{}"),)),
     "forced-tool-choice": Canned(tool_calls=(("get_weather", _args({"city": "Lisbon"})),)),
     "tool-result-followup": Canned(content="It is 18 °C and clear in Paris."),
+    "call-id-roundtrip": Canned(
+        tool_calls=(("get_weather", _args({"city": "Paris"})), ("get_weather", _args({"city": "Tokyo"})))
+    ),
+    "call-id-roundtrip" + FOLLOWUP: Canned(content="Paris: 18 °C and clear. Tokyo: 24 °C with light rain."),
     "reasoning-then-call": Canned(
         reasoning="9.9 = 9.90 and 9.90 > 9.11.", tool_calls=(("record_answer", _args({"answer": "9.9"})),)
     ),
@@ -236,10 +249,14 @@ Responder = Callable[[str, bool, dict[str, Any]], Canned]
 
 
 def scenario_id_for(body: dict[str, Any], scenarios: tuple[Scenario, ...] = BUILTIN_SCENARIOS) -> str:
+    """The scenario a request belongs to; a two-request scenario's follow-up gets the :data:`FOLLOWUP` suffix."""
     api, key = ("chat", "messages") if "messages" in body else ("responses", "input")
     for sc in scenarios:
-        if body[key] == sc.request_body("m", stream=False, api=api)[key]:
+        first = sc.request_body("m", stream=False, api=api)[key]
+        if body[key] == first:
             return sc.id
+        if sc.followup_results and body[key][: len(first)] == first:
+            return sc.id + FOLLOWUP
     raise KeyError("unknown scenario")
 
 

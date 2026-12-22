@@ -4,7 +4,10 @@
 `/chat/completions` probe to `POST {base_url}/responses`, the OpenAI Responses
 API that agent CLIs such as Codex CLI use. `--api both` runs both APIs and adds
 an `api` column to the table. The default stays `--api chat`, so existing runs,
-reports and exit codes do not change.
+reports and exit codes do not change. The MCP server's `probe` tool takes the
+same values as its `api` argument, also `chat` by default, and returns the same
+outcomes as the CLI for the same server (see the
+[README MCP section](../README.md#mcp-setup) for request counts and limits).
 
 The judgments are the same as for chat: every call must name an offered tool,
 its arguments must be a JSON object that validates against the tool's
@@ -39,7 +42,7 @@ Everything below was checked on 2026-11-19 against:
 
 | Chat Completions (`--api chat`) | Responses (`--api responses`) |
 |---|---|
-| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenario, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
+| `messages` | `input`: `{role: "user", content}` messages and, for the follow-up scenarios, the earlier call as `{type: "function_call", call_id, name, arguments}` and its result as `{type: "function_call_output", call_id, output}` |
 | `tools: [{type: "function", function: {name, description, parameters}}]` | `tools: [{type: "function", name, description, parameters}]` |
 | `tool_choice: {type: "function", function: {name}}` | `tool_choice: {type: "function", name}` |
 | `parallel_tool_calls`, `temperature: 0`, `stream` | the same fields |
@@ -58,6 +61,22 @@ call without a `call_id`. The reference marks `call_id` as required, and a
 `function_call_output` can only refer to a call by its `call_id`. (In chat, a
 missing `id` is only a warning.) A `status` other than `completed` is a warning.
 An `error` object with no output is reported as an error.
+
+## Follow-up with the received call IDs
+
+`call-id-roundtrip` sends two requests per mode. The first asks for two
+`get_weather` calls (Paris and Tokyo) and is judged like `parallel-calls`. Each
+returned `function_call` must have a `call_id`, and the two must differ. The
+second request repeats the `input`, adds each received call as a
+`function_call` item with its `call_id`, `name` and `arguments` unchanged, and
+adds a `function_call_output` with a fixed result string for that city under the
+same `call_id`. Its reply must answer in content without another call. The probe
+never runs a tool. Chat sends the same sequence as an assistant message with
+`tool_calls` and one `role: "tool"` message per `tool_call_id`.
+
+If the first reply fails, or a call ID is missing or repeated, the second
+request is not sent. If the server rejects the second request, the row is an
+`error`. The structural comparison for this scenario uses the first replies.
 
 ## Streaming response
 
@@ -102,3 +121,6 @@ from the function-calling guide's "Output events" example. The quirk flags
 `done_arguments`, `omit_completed`, `omit_id`, `ignore_stream` and `error_event`
 produce the failures that `tests/probe/test_probe_responses.py` checks. The mock
 is hand-written test data, not a recording of a real server.
+`tests/probe/test_mcp_server.py` runs the MCP tool's limits, refusals, redaction
+and cancellation once per `api` value, and compares its outcomes with the CLI's
+against the same mock.

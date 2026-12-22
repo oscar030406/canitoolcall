@@ -5,7 +5,10 @@ small set of scripted tool-use scenarios (single call, parallel calls, no-call
 answer, nested and unicode arguments, a no-argument tool, forced
 ``tool_choice``, a follow-up after a tool result, reasoning + call), each
 non-streaming and streaming, and reports pass/fail per scenario plus a
-structural stream-vs-non-stream comparison per scenario.
+structural stream-vs-non-stream comparison per scenario. One scenario
+(``call-id-roundtrip``) is a two-request sequence: it sends scripted, inert
+tool results back under the call IDs the server returned. The probe never
+executes a tool the model asks for.
 
 ``--api responses`` sends the same scenarios to ``/responses`` (the OpenAI
 Responses API, used by agent CLIs such as Codex CLI) instead: tools as
@@ -60,6 +63,12 @@ ProbeStatus = Literal["pass", "fail", "error", "skip"]
 Api = Literal["chat", "responses"]
 API_PATHS: Mapping[Api, str] = {"chat": "/chat/completions", "responses": "/responses"}
 """The endpoint each API is sent to, relative to ``--base-url``."""
+API_MODES: Mapping[str, tuple[Api, ...]] = {
+    "chat": ("chat",),
+    "responses": ("responses",),
+    "both": ("chat", "responses"),
+}
+"""``--api`` (CLI) and ``api`` (MCP probe tool) values and the APIs each one probes, in report order."""
 
 SCENARIO_CHECK = "scenario"
 """``ProbeOutcome.check`` for a single request judged against its scenario."""
@@ -184,6 +193,11 @@ class Scenario:
     expect: ProbeExpectation
     tool_choice: str | Mapping[str, Any] = "auto"
     extra_body: Mapping[str, Any] = field(default_factory=dict)
+    followup_results: Mapping[str, str] = field(default_factory=dict)
+    """Scripted tool results keyed by the normalized ``city`` of each ``get_weather`` call. Non-empty makes the
+    scenario a two-request sequence: when the first reply passes, its call IDs must be present and unique, and
+    these fixed strings are sent back under those IDs in a second request, whose reply must answer in content
+    without calling again. Nothing the model asks for is executed."""
 
     def request_body(self, model: str, *, stream: bool, api: Api = "chat") -> dict[str, Any]:
         """The /chat/completions (or, with ``api="responses"``, /responses) JSON body for this scenario."""
@@ -512,6 +526,26 @@ BUILTIN_SCENARIOS: tuple[Scenario, ...] = (
         expect=ProbeExpectation(expect_content=True),
     ),
     Scenario(
+        id="call-id-roundtrip",
+        description=(
+            "Two requests: the server's call IDs must be present and unique, and scripted results sent back "
+            "under those IDs must get a content answer."
+        ),
+        messages=(
+            _user(
+                "What's the weather in Paris and in Tokyo right now? Call get_weather once per city, "
+                "both calls in this single turn, then answer from the results."
+            ),
+        ),
+        tools=(_WEATHER,),
+        expect=_weather_expectation("Paris", "Tokyo"),
+        extra_body={"parallel_tool_calls": True},
+        followup_results={
+            "paris": '{"temp_c": 18, "sky": "clear"}',
+            "tokyo": '{"temp_c": 24, "sky": "light rain"}',
+        },
+    ),
+    Scenario(
         id="reasoning-then-call",
         description=(
             "Reasoning (if the model has it) must arrive in reasoning_content, never as tags in content, "
@@ -550,6 +584,8 @@ class ChatResponse:
     """OpenAI-protocol violations that break clients (fail the scenario)."""
     warnings: tuple[str, ...] = ()
     """Protocol oddities some clients tolerate (reported, do not fail)."""
+    call_ids: tuple[str | None, ...] = ()
+    """Per tool call, the ``id`` (chat) or ``call_id`` (Responses) the server returned; ``None`` if missing."""
 
 
 def _endpoint(base_url: str, api: Api = "chat") -> str:
@@ -845,6 +881,7 @@ class _Accumulator:
             finish_reason=self.finish_reason,
             problems=tuple(self.problems),
             warnings=tuple(self.warnings),
+            call_ids=tuple(_text(self.calls[idx]["id"]) for idx in sorted(self.calls)),
         )
 
 
@@ -905,6 +942,7 @@ def _parse_message(payload: Mapping[str, Any], latency_s: float) -> ChatResponse
         finish_reason=reason,
         problems=tuple(problems),
         warnings=tuple(warnings),
+        call_ids=tuple(_text(tc.get("id")) for tc in msg.get("tool_calls") or ()),
     )
 
 
@@ -920,9 +958,13 @@ class ResponseLimits:
     """Bytes of an HTTP error body kept in the error message."""
     ends_at: float | None = None
     """``time.monotonic()`` time after which no request may still run (an overall cap on a whole probe)."""
+    cancelled: threading.Event | None = None
+    """Once set, no new request starts (requests already running still end by their deadline)."""
 
     def for_request(self) -> ResponseLimits:
         """These limits for a request starting now: ``deadline_s`` shortened to the time left before ``ends_at``."""
+        if self.cancelled is not None and self.cancelled.is_set():
+            raise ProbeRequestError("probe call was cancelled")
         if self.ends_at is None:
             return self
         left = self.ends_at - time.monotonic()
@@ -1105,6 +1147,7 @@ class _ResponsesAccumulator(_Accumulator):
             finish_reason=(self.final or {}).get("status"),
             problems=tuple(self.problems),
             warnings=tuple(self.warnings),
+            call_ids=tuple(_text(self.calls[idx]["id"]) for idx in sorted(self.calls)),
         )
 
 
@@ -1153,6 +1196,7 @@ def _parse_response(payload: Mapping[str, Any], latency_s: float) -> ChatRespons
         finish_reason=status,
         problems=tuple(problems),
         warnings=warnings,
+        call_ids=tuple(_text(i.get("call_id")) for i in output if i.get("type") == "function_call"),
     )
 
 
@@ -1225,7 +1269,7 @@ def _chat_response(
             out = parse(payload, time.monotonic() - t0)
             if stream:
                 note = f"stream=true was ignored (Content-Type {ctype or 'missing'!r}, not text/event-stream)"
-                return ChatResponse(out.result, out.latency_s, out.finish_reason, (*out.problems, note), out.warnings)
+                return replace(out, problems=(*out.problems, note))
             return out
     except urllib.error.HTTPError as e:
         n = limits.error_bytes if limits else 300
@@ -1504,13 +1548,89 @@ def _run_one(
         )
     except ProbeRequestError as e:
         return ProbeOutcome(scenario.id, stream, "error", _redact(str(e), api_key), 0.0, api=api)
+    status, detail, warnings = _judge(scenario, resp, api_key)
+    if not scenario.followup_results:
+        return ProbeOutcome(
+            scenario.id, stream, status, detail, resp.latency_s, resp.result, warnings=warnings, api=api
+        )
+
+    # A two-request sequence. The outcome keeps the first reply as ``observed``, so the
+    # structural comparison judges the call turn in both modes.
+    def done(status: ProbeStatus, detail: str | None, latency: float, more: tuple[str, ...] = ()) -> ProbeOutcome:
+        return ProbeOutcome(
+            scenario.id, stream, status, detail, latency, resp.result, warnings=(*warnings, *more), api=api
+        )
+
+    if status != "pass":
+        return done("fail", f"{detail}; follow-up not sent", resp.latency_s)
+    ids = resp.call_ids
+    if missing := [i for i, cid in enumerate(ids) if cid is None]:
+        return done(
+            "fail",
+            f"tool call(s) {missing} have no id to send the result back under; follow-up not sent",
+            resp.latency_s,
+        )
+    if len(set(ids)) != len(ids):
+        return done(
+            "fail",
+            f"duplicate call ids: {len(set(ids))} distinct among {len(ids)} calls; follow-up not sent",
+            resp.latency_s,
+        )
+    calls = resp.result.tool_calls
+    # The first reply passed, so every call is get_weather with one of the expected cities.
+    results = [
+        scenario.followup_results[_argument_value("get_weather", "city", decode_arguments(c.arguments_raw)["city"])]
+        for c in calls
+    ]
+    assistant = {
+        "role": "assistant",
+        "content": resp.result.content,
+        "tool_calls": [
+            {"id": cid, "type": "function", "function": {"name": c.name, "arguments": c.arguments_raw}}
+            for cid, c in zip(ids, calls, strict=True)
+        ],
+    }
+    outputs = [{"role": "tool", "tool_call_id": cid, "content": r} for cid, r in zip(ids, results, strict=True)]
+    followup = replace(
+        scenario,
+        messages=(*scenario.messages, assistant, *outputs),
+        expect=ProbeExpectation(expect_content=True),
+        followup_results={},
+    )
+    try:
+        reply = chat_response(
+            base_url,
+            model,
+            followup,
+            stream=stream,
+            api_key=api_key,
+            timeout_s=timeout_s,
+            api=api,
+            opener=opener,
+            limits=limits,
+        )
+    except ProbeRequestError as e:
+        # Like any request error: no observation, so the comparison row is skipped.
+        detail = _redact(f"follow-up with the received call ids failed: {e}", api_key)
+        return ProbeOutcome(scenario.id, stream, "error", detail, resp.latency_s, warnings=warnings, api=api)
+    status, second, judged = _judge(followup, reply, api_key)
+    latency = resp.latency_s + reply.latency_s
+    more = tuple(f"follow-up: {w}" for w in judged)
+    if status != "pass":
+        return done("fail", f"follow-up: {second}", latency, more)
+    return done("pass", f"{detail}; {len(ids)} unique call ids; follow-up: {second}", latency, more)
+
+
+def _judge(
+    scenario: Scenario, resp: ChatResponse, api_key: str | None
+) -> tuple[ProbeStatus, str | None, tuple[str, ...]]:
+    """``evaluate_with_warnings`` plus the response's protocol problems (which fail) and warnings."""
     status, detail, judged = evaluate_with_warnings(scenario, resp.result, show_argument_values=not api_key)
     if resp.problems:
         protocol = "; ".join(resp.problems)
         detail = f"{protocol}; {detail}" if status == "fail" else protocol
         status = "fail"
-    warnings = (*resp.warnings, *judged)
-    return ProbeOutcome(scenario.id, stream, status, detail, resp.latency_s, resp.result, warnings=warnings, api=api)
+    return status, detail, (*resp.warnings, *judged)
 
 
 def probe(

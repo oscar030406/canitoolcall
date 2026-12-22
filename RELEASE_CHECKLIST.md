@@ -1,6 +1,8 @@
 # Release checklist: canitoolcall v0.1.0
 
-Nothing in this repository has been pushed, published or posted. Every step below is for a human maintainer to do by hand, in order. `docs/PUBLISHING.md` has the background for sections 1 to 4; this file is the one to follow.
+> **Historical: don't follow this for a new release.** Sections 1 to 6 and 8 are the hand-off for the first release, v0.1.0, written on 2026-09-26 and kept as a record. The current procedure is [`docs/PUBLISHING.md`](docs/PUBLISHING.md). Section 7, the draft upstream bug reports, is still kept up to date (its SGLang drafts were re-checked against 1.0.0 on 2026-12-15).
+
+As written at hand-off: nothing in this repository has been pushed, published or posted. Every step below is for a human maintainer to do by hand, in order. `docs/PUBLISHING.md` had the background for sections 1 to 4.
 
 **State at hand-off (2026-09-26):**
 - All work is on the local branch `integrate/v0.1`. `main` still holds only the skeleton commit `0c80b52`.
@@ -149,7 +151,7 @@ Order matters. Engine maintainers hear about each finding first, then the public
 These drafts are pre-filled from the committed snapshot `results/2026-09-25/` and from direct re-runs on 2026-09-26. Every "observed" value below came from running the pinned engine's own parser code. None of it was written by hand.
 
 Before filing any of them:
-1. Re-check against the engine's **latest** release or main. The pins are vLLM 0.34.0, SGLang 1.0.0, llama.cpp `a25c9865`, Ollama `7af39318` and transformers 5.27.1. The observations in the drafts were made on the versions each draft names (7.5: transformers 5.17.0), not on these pins.
+1. Re-check against the engine's **latest** release or main. The pins are vLLM 0.35.0, SGLang 1.0.0, llama.cpp `a25c9865`, Ollama `7af39318` and transformers 5.27.1. The observations in the drafts were made on the versions each draft names (7.5: transformers 5.17.0), not on these pins.
 2. Search the tracker for duplicates.
 3. Link fixtures as `https://github.com/redd34/canitoolcall/blob/main/fixtures/<family>/<file>.jsonl`.
 4. Where a direct repro script exists, lead with it: it uses only the engine's own API.
@@ -325,7 +327,7 @@ The shared part of every report is: "Found by canitoolcall (https://github.com/r
 - **Status:** not triaged, and not a draft to file yet. The detector's docstring describes converting the call as it arrives, so the incremental streaming looks intended; the fixtures fail because the suite expects no call from output cut inside a call. Decide how the truncation policy treats streamed partial calls before reporting anything.
 
 #### Known upstream
-- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20, 0.5.23 and 1.0.0 (replayed 2026-12-15). They are currently triaged in the `sglang-other` bucket. Confirm them, then comment.
+- [sglang#40739](https://github.com/sgl-project/sglang/issues/40739) (qwen3_coder drops text after a call) and [sglang#35562](https://github.com/sgl-project/sglang/issues/35562) (llama3 deletes a leading JSON object): the fixtures `qwen3-xml/bug-coder-text-after-call` and `llama/l3-bug-leading-json-object-in-content` still fail on 0.5.20, 0.5.23 and 1.0.0 (replayed 2026-12-15). In the 2026-11-15 snapshot they are the findings `sglang-qwen3-coder-text-after-call` and `sglang-llama3-leading-json-deleted` (#24). SGLang's stale bot has since closed both issues (2026-11-22 and 2026-11-26) without a fix. Confirm them on the current pin, then comment.
 
 ### 7.3 llama.cpp (`a25c9865`)
 
