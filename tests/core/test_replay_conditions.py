@@ -32,7 +32,7 @@ from canitoolcall.fixtures import (
 )
 from canitoolcall.results import CheckResult, ParseResult, Status
 
-ENGINES = ("vllm", "sglang", "llamacpp", "ollama", "transformers", "mlx_lm")
+ENGINES = ("vllm", "vllm_rust", "sglang", "llamacpp", "ollama", "transformers", "mlx_lm")
 MARKED = {"gpt-oss/vllm-sequential-calls", "gpt-oss/vllm-call-then-final"}
 
 

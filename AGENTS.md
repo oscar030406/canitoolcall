@@ -4,7 +4,7 @@ This is a guide for AI coding agents, and the humans running them, working on or
 
 ## What this project is
 
-CanIToolCall is a neutral conformance suite and public matrix for **tool-call and reasoning parsers** in inference engines (vLLM, SGLang, llama.cpp, Ollama, HF transformers and mlx-lm).
+CanIToolCall is a neutral conformance suite and public matrix for **tool-call and reasoning parsers** in inference engines (vLLM, vLLM Rust, SGLang, llama.cpp, Ollama, HF transformers and mlx-lm).
 
 - **Fixtures** pair raw output with an expected parse and provenance from a template render, engine test, bug report or specification.
 - **Adapters** replay the fixtures through each engine's *own* parser code, offline, and then **checks** judge the results.
@@ -45,7 +45,7 @@ uv run ruff check src tests scripts && uv run ruff format --check src tests scri
 # once, before an offline replay (tokenizer/template files only, never weights):
 uv run --no-project --with huggingface-hub==1.33.0 python scripts/engines/prefetch_hf.py
 uv run canitoolcall validate              # fixtures against the spec
-bash scripts/engines/<engine>.sh          # isolated, pinned engine env (vllm, sglang, transformers, llamacpp, ollama, mlx_lm)
+bash scripts/engines/<engine>.sh          # isolated, pinned engine env (vllm, vllm_rust, sglang, transformers, llamacpp, ollama, mlx_lm)
 uv run canitoolcall run --engine <engine> --family <slug> --env HF_HUB_OFFLINE=1
 ```
 

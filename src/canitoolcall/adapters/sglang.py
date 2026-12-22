@@ -159,7 +159,10 @@ PARSERS: dict[str, tuple[ParserRule, ...]] = {
         ParserRule("Llama-3", "llama3", None),
     ),
     "mistral": (
+        # [THINK]…[/THINK] reasoning models: MistralDetector is SGLang's only [THINK] reasoning parser
+        # (docs/formats/mistral.md). Template detection does not pick it for Ministral-3-*-Reasoning.
         ParserRule("Magistral", "mistral", "mistral"),
+        *(ParserRule(f"Ministral-3-{s}-Reasoning", "mistral", "mistral") for s in ("3B", "8B", "14B")),
         ParserRule("Mistral-Medium-3.5", "mistral", "mistral"),
         ParserRule("Mistral-Small-4", "mistral", "mistral"),
         ParserRule("*", "mistral", None),

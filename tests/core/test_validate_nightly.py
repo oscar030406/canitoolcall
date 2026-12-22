@@ -38,15 +38,15 @@ def reports(tmp_path: Path, sample_fixtures_dir: Path, monkeypatch: pytest.Monke
 def test_accepts_parser_failures_and_unsupported(reports: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert validate_nightly.main(["--results", str(reports)]) == 0
     output = capsys.readouterr().out
-    assert "6 engine reports" in output
-    assert "5 parser failures, 0 harness errors" in output
+    assert "7 engine reports" in output
+    assert "6 parser failures, 0 harness errors" in output
 
 
 def test_engine_test_counts_beside_reports_are_ignored(reports: Path) -> None:
     # The nightly job uploads engine-tests/<engine>.json with the reports; only top-level files are results.
     (reports / "engine-tests").mkdir()
     (reports / "engine-tests" / "vllm.json").write_text('{"engine": "vllm", "executed": 22}')
-    assert "6 engine reports" in validate_nightly.validate_nightly(reports, [])
+    assert "7 engine reports" in validate_nightly.validate_nightly(reports, [])
 
 
 def test_optional_requires_explicit_skip(reports: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -60,4 +60,4 @@ We keep a dated record of public links, consenting pilots and fixes verified in 
 
 - **"Is it the parser or the model?"** One command that takes your captured raw text and shows what the pinned parser makes of it (E14).
 - **Real generations in the corpus.** A small reviewed set, recorded during the live comparison (Q04), then more where renders miss a common form.
-- **Upgrade answers.** What gets better or worse for your model between two engine versions (N07).
+- **Upgrade answers without a replay.** `canitoolcall compare` already shows what changed between two results files. Publishing results for older engine versions would let people check an upgrade without running anything.
