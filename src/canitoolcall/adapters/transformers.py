@@ -2,7 +2,7 @@
 ``ResponseParser``, driven by the ``response_template`` that a model repo ships
 in its ``tokenizer_config.json``.
 
-Owner: transformers adapter builder (see docs/DESIGN.md). Runs in
+It follows the adapter contract in docs/DESIGN.md. Runs in
 ``.venvs/transformers`` (transformers==5.27.1, jinja2, jmespath; no torch),
 built by ``scripts/engines/transformers.sh``.
 

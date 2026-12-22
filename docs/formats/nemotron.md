@@ -202,20 +202,20 @@ llama.cpp ships the Nano template as
 | transformers 5.27.1 | none: no Nemotron 3/3.5 text repo ships a `response_template` (only the Gemma 4 based Bolt does), so the adapter reports `unsupported` | |
 | mlx-lm v0.32.2 (`93e6d4a`) | `qwen3_coder` (`mlx_lm/tool_parsers/qwen3_coder.py`), inferred from the template: no repo sets `tool_parser_type` and the `nemotron_h` model module has no `TOKENIZER_DEFAULTS`, so `_infer_tool_parser` decides, and it returns `qwen3_coder` when the chat template contains `<tool_call>\n<function=` ([`mlx_lm/tokenizer_utils.py#L647-L652`](https://github.com/ml-explore/mlx-lm/blob/93e6d4a6447b3080861985947f0820e76fcb957d/mlx_lm/tokenizer_utils.py#L647-L652)). Run on 2026-12-21 (mlx-lm 0.32.2, mlx 0.32.4, macOS arm64, `HF_HUB_OFFLINE=1`) on all five pinned revisions: `mlx_lm.utils.load_tokenizer` gave `init_kwargs["tool_parser_type"] == "qwen3_coder"`, a direct `_infer_tool_parser` call gave `qwen3_coder`, `_tokenizer_defaults` gave `None`, and the chat template sha256 matched the table above | no reasoning parser names: `_infer_thinking` picks `<think>`/`</think>` (ids 12/13) from the vocab for all five, and in the replays `ResponseGenerator._tokenize` returned the initial state `reasoning` with thinking on (prompt ending `<think>\n`) and `normal` with `enable_thinking=false` (prompt ending `<think></think>`) |
 
-**Replay status.** The [December 16 nightly](https://github.com/redd34/canitoolcall/actions/runs/49819865605)
-replayed all 33 fixtures on four engine paths on Linux x86_64. The other two adapters reported all 33 unsupported.
-The links below point to rolling Pages results. The counts describe that nightly. No Nemotron snapshot is committed under `results/` yet.
+**Replay status.** The committed [December 17, 2026 snapshot](../../results/2026-12-17/README.md) (Linux x86_64)
+has all 33 fixtures in each of its six reports. Four engines were scored. The other two reported all 33 unsupported.
 
 | Engine and pin | Pass | Soft pass | Fail | Unsupported |
 |---|---:|---:|---:|---:|
-| [llama.cpp a25c9865](https://redd34.github.io/canitoolcall/cells/llamacpp/a25c9865/nemotron.html) | 11 | 13 | 9 | 0 |
-| [Ollama 7af39318](https://redd34.github.io/canitoolcall/cells/ollama/7af39318/nemotron.html) | 9 | 18 | 6 | 0 |
+| llama.cpp a25c9865 | 11 | 13 | 9 | 0 |
+| Ollama 7af39318 | 9 | 18 | 6 | 0 |
 | SGLang 1.0.0 | 3 | 19 | 11 | 0 |
 | vLLM 0.34.0 | 19 | 3 | 11 | 0 |
 | mlx-lm 0.32.2 | 0 | 0 | 0 | 33 |
 | transformers 5.27.1 | 0 | 0 | 0 | 33 |
 
-The mlx-lm row predates its adapter mapping. A replay on 2026-12-21 (mlx-lm 0.32.2, macOS arm64) gave `pass=6 soft_pass=23 fail=4` with none unsupported; see the mlx-lm observations below.
+Two things changed after the snapshot. The mlx-lm adapter now maps this family, and a 2026-12-21 replay scored all 33 (see
+the mlx-lm observations below). The vLLM pin moved to 0.35.0, which gave the same counts as 0.34.0 on 2026-12-21.
 
 **Official recommendations (model cards):**
 - Nemotron-3-Super-120B-A12B ([README.md#L279-L281](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/README.md#L279-L281)) and Nemotron-3.5-Lightning ([README.md#L295-L296](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/blob/a9904d24bcc1d289a1950fa9d2b978c47cf903b9/README.md#L295-L296)): vLLM `--reasoning-parser nemotron_v3 --tool-call-parser qwen3_coder`.
@@ -243,11 +243,10 @@ Open engine issues that name Nemotron 3 / 3.5 (read 2026-11-19):
   NVFP4): adding `--reasoning-config` with `--reasoning-parser nemotron_v3` returns every response as reasoning
   (`content: null`). The suite does not pass `--reasoning-config`, so the replays do not exercise it.
 
-The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. vLLM, SGLang
-and mlx-lm have been replayed on this corpus. On 2026-12-15 (vLLM 0.34.0 and SGLang 0.5.23, macOS arm64), the 33
-fixtures gave vLLM `pass=19 soft_pass=3 fail=11` and SGLang `pass=3 soft_pass=19 fail=11`, with the same 11 failing
-fixtures on both. The contributing session (commit `646d869`) reported the same counts on SGLang 0.5.20, and a replay on SGLang 1.0.0 on 2026-12-15 gave the same counts and the same status for every fixture. So did a replay on vLLM 0.35.0 on 2026-12-21 against 0.34.0 on the same day. They are not
-backed by a committed `results/` snapshot. They show:
+The tool-call parsers are the Qwen3-Coder ones, so the [`qwen3-xml`](qwen3-xml.md) edge cases apply too. In the
+December 17 snapshot, vLLM 0.34.0 and SGLang 1.0.0 fail the same 11 fixtures. Local macOS arm64 replays agreed: SGLang
+0.5.23 and 1.0.0 (2026-12-15) and vLLM 0.35.0 against 0.34.0 (2026-12-21) gave the same status for every fixture. The
+contributing session (commit `646d869`) reported the same counts on SGLang 0.5.20. They show:
 
 | Fixture | Observation |
 |---|---|

@@ -62,4 +62,4 @@ It exits 2 instead of guessing when the fixtures, strategies, checks or normaliz
 
 If the engine version is the same on both sides, a change comes from this suite, its adapter or the environment. The output says so. It also says when the two runs may have used different canitoolcall code.
 
-This is offline parser replay. Exit 0 means none of the compared fixtures got worse. It does not cover your chat template, sampling, guided decoding or server settings. Follow it with a [live probe](../README.md#probe-a-live-server) of the upgraded server.
+This is offline parser replay. Exit 0 means none of the compared fixtures got worse. It does not cover your chat template, sampling, guided decoding or server settings. Follow it with a [live probe](probe.md) of the upgraded server.

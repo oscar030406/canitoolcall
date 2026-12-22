@@ -1,41 +1,16 @@
-# Pointing `probe` at a hosted provider
+# Probe a hosted provider
 
-`canitoolcall probe` works against any OpenAI-compatible endpoint, so it needs
-nothing provider-specific to run against OpenRouter, Groq, Together, Fireworks
-or DeepInfra. This page gives the base URL, the model-name format and one
-command for each.
+`canitoolcall probe` works against any OpenAI-compatible endpoint. This page has the base URL, model-name format and a command for OpenRouter, Groq, Together, Fireworks and DeepInfra.
 
-**What is and is not verified.** The commands below were checked against the
-probe's CLI and code, and against each provider's own documentation as read on
-2026-12-11. **None of them has been run against a live account**: the project
-has no provider keys. So this page shows no probe output from a provider. If
-you run one, please say how it went on
-[#26](https://github.com/redd34/canitoolcall/issues/26).
+**None of these commands has been run against a live account.** The project has no provider keys. They follow each provider's documentation as read on 2026-12-11. If you run one, please [open an issue](https://github.com/redd34/canitoolcall/issues/new/choose) and say how it went.
 
 ## Before you run it
 
-- **The key.** `--api-key-env` takes the *name* of an environment variable that
-  already holds a real key for that provider. The probe never creates, stores
-  or asks for a key, and a key is never passed on the command line. Without
-  `--api-key-env` only `$CANITOOLCALL_API_KEY` is read, and if that is unset no
-  key is sent. The key goes in the `Authorization: Bearer` header, only to
-  `--base-url`, and is not logged. Redirects are not followed. A key is refused
-  over plain `http://` to a host other than localhost unless you pass
-  `--allow-insecure`; every base URL below is `https://`.
-- **The base URL** is the API root. The probe appends `/chat/completions` to it
-  (a trailing `/` is dropped first), so a root with a path prefix such as
-  `/api/v1` or `/v1/openai` is used as written.
-- **It spends your credit.** One run sends 22 requests: 10 scenarios, each
-  without and with streaming, and `call-id-roundtrip` sends a second request
-  in each mode once its first reply passes. `--no-stream` halves that. The requests set no
-  `max_tokens`, so the provider's default applies.
-- **Pick a model that supports tool calls.** The model names below are the ones
-  each provider's documentation used on 2026-12-11. Catalogs change, so check
-  the provider's model list and replace the name if it is gone.
-- **Results are yours.** The report describes one model on your account at the
-  time you ran it. It is printed (and written to the file you name with
-  `--json`) and sent nowhere: there is no `--submit` flag, and nothing here
-  feeds the public matrix.
+- **It spends your credit.** One run sends 22 requests, and `--no-stream` halves that. The requests set no `max_tokens`, so the provider's default applies.
+- **The key** stays in an environment variable. Pass its *name* to `--api-key-env`. The [probe guide](probe.md#keys-and-safety) says where the key goes.
+- **The base URL** is the API root. The probe appends `/chat/completions`, so a prefix such as `/api/v1` or `/v1/openai` is used as written.
+- **Pick a model that supports tool calls.** Catalogs change. Check the provider's model list and replace the name if it is gone.
+- **Results stay with you.** Nothing is submitted, and nothing here feeds the public matrix.
 
 ## Providers
 
@@ -47,8 +22,7 @@ you run one, please say how it went on
 | Fireworks | `https://api.fireworks.ai/inference/v1` | `accounts/<account>/models/<model>`, e.g. `accounts/fireworks/models/kimi-k2-instruct-0905` | `FIREWORKS_API_KEY` |
 | DeepInfra | `https://api.deepinfra.com/v1/openai` | `Org/Model`, e.g. `deepseek-ai/DeepSeek-V4-Flash-0731` | `DEEPINFRA_API_KEY` |
 
-The variable names are only the ones the providers' examples use. Any name
-works, as long as you pass the same one to `--api-key-env`.
+Any variable name works, as long as you pass the same one to `--api-key-env`.
 
 ### OpenRouter
 
@@ -98,25 +72,11 @@ Note the order: `/v1/openai`, not `/openai/v1`.
 
 ## Reading the result
 
-The table and exit codes are the ones described in the
-[README](../README.md#probe-a-live-server). A wrong or missing key does not
-stop the run: each request comes back as an `error` row with the provider's
-HTTP status and the start of its message, and the exit code is `1`. A `fail`
-on a hosted provider tells you about that provider's serving stack for that
-model on that day. It does not say which engine or parser is behind it.
+The [probe guide](probe.md#how-it-judges) explains the table and exit codes. A wrong or missing key does not stop the run. Each request becomes an `error` row with the provider's HTTP status and the start of its message, and the exit code is 1.
 
-## Not verified
+A `fail` describes that provider's serving stack for that model on that day. It does not say which engine or parser is behind it. DeepInfra's documentation says the quality of parallel calls may vary, so `parallel-calls` can fail there because of the model.
 
-- No command on this page has been run against a live account (see the top).
-- `--api responses`: the OpenRouter and Groq pages below describe a
-  `/responses` endpoint under the same base URL, which is where the probe sends
-  it. The Together, Fireworks and DeepInfra pages read for this page do not
-  mention one. None was tried.
-- The probe sets no `User-Agent`, so Python's default is sent. Whether any of
-  these providers rejects that is not known.
-- DeepInfra's tool-calling page marks parallel calls as "quality may vary", so
-  the `parallel-calls` scenario may fail there for reasons that are the
-  model's, not the parser's.
+Two things are unknown: whether any provider rejects Python's default `User-Agent`, which the probe sends, and how `--api responses` behaves. OpenRouter and Groq document a `/responses` endpoint under the same base URL. The pages read for the other three do not mention one.
 
 ## Sources
 
@@ -133,8 +93,3 @@ All read on 2026-12-11.
   [function calling](https://docs.fireworks.ai/guides/function-calling) (key variable, example model).
 - DeepInfra: [chat overview](https://docs.deepinfra.com/chat/overview) (base URL, key variable, model names),
   [tool calling](https://docs.deepinfra.com/chat/tool-calling) (example model, parallel-call note).
-- The probe itself: `canitoolcall probe --help` and `src/canitoolcall/probe.py`
-  (`_endpoint`, `check_base_url`, `insecure_key_transport`, `_NoRedirect`), plus
-  a run against the repository's mock server (`scripts/probe_mock_server.py
-  --require-key-env`) to confirm that `--api-key-env` sends the key and that a
-  missing key gives `error` rows.

@@ -2,7 +2,7 @@
 (``model/parsers``, including the ``harmony`` handler) via two small compiled
 harnesses, reproducing Ollama's serving path at the pinned commit.
 
-Owner: Ollama adapter builder (see docs/DESIGN.md). The harness sources live in
+It follows the adapter contract in docs/DESIGN.md. The harness sources live in
 ``harnesses/ollama/`` and ``scripts/engines/ollama.sh`` builds them into
 ``.engines/ollama/bin/``. The adapter itself uses only the standard library.
 
@@ -138,7 +138,11 @@ PARSER_RULES: tuple[ParserRule, ...] = (
 )
 """First matching rule wins. Principle: the built-in parser Ollama ships for the
 model's output format, as the Ollama library configures it where a published
-model exists, else as ``create/metadata.go`` or ``ParserForName`` define it."""
+model exists, else as ``create/metadata.go`` or ``ParserForName`` define it.
+
+Known exception: the library's Qwen3 and DeepSeek-V3.1 models set no built-in
+parser, so those rules describe another route than ``ollama run`` takes
+(docs/DESIGN.md, "Known fidelity limits")."""
 
 UNSUPPORTED_REASON = (
     "no built-in Ollama parser for this model at the pin; Ollama serves it through a Go template "

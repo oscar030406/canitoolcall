@@ -15,6 +15,18 @@ Fixture digest `2b2794c9d8872801342f465388cef8aa58469b3dfb5153116ccdd2f48f72aec1
 | vllm | 0.34.0 | 3.12.16 | 346 | 102 | 138 | 0 | 2 |
 <!-- END generated:snapshot-table -->
 
+**Note, 2026-12-22: how far the November triage carries over.** We matched the 514 failures to the [November triage](../2026-11-15/triage.jsonl) by engine and fixture. This is not a new triage: November ran older versions of vLLM, SGLang and transformers.
+
+| Failures | Count |
+|---|---:|
+| Have a November finding, and fail in exactly the same way | 358 |
+| Have a November finding, but fail differently (SGLang 35, vLLM 8) | 43 |
+| Have no November finding | 113 |
+
+The 113 are 67 new fixtures, 37 mlx-lm cases (November did not run mlx-lm), 7 cases that were unsupported and 2 that passed. Of the 401 with a finding, 13 were still untriaged in November (llama.cpp 7, Ollama 6).
+
+Some llama.cpp and Ollama failures may not match what a live server returns. See the [known fidelity limits](../../docs/DESIGN.md#known-fidelity-limits).
+
 See each report's `engine.commit` for the full source revision when available, `engine.details` for dependency and harness pins, and `run` for the UTC interval, strategies and platform. The reports are gzip-compressed without timestamps. Each decompressed file was compared byte for byte with its original artifact.
 
 ## Verify and render offline

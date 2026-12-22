@@ -1,20 +1,6 @@
 # `probe --api responses`: the OpenAI Responses API
 
-`canitoolcall probe --api responses` sends the same scenarios as the default
-`/chat/completions` probe to `POST {base_url}/responses`, the OpenAI Responses
-API that agent CLIs such as Codex CLI use. `--api both` runs both APIs and adds
-an `api` column to the table. The default stays `--api chat`, so existing runs,
-reports and exit codes do not change. The MCP server's `probe` tool takes the
-same values as its `api` argument, also `chat` by default, and returns the same
-outcomes as the CLI for the same server (see the
-[README MCP section](../README.md#mcp-setup) for request counts and limits).
-
-The judgments are the same as for chat: every call must name an offered tool,
-its arguments must be a JSON object that validates against the tool's
-`parameters` schema, no format marker may leak into the text, a tool name or an
-argument value, and the streamed result must have the same shape as the
-non-streamed one. Only the wire format differs. This page lists the shapes the
-probe sends and expects, and where each one comes from.
+Agent CLIs such as Codex CLI use the OpenAI Responses API. `canitoolcall probe --api responses` sends the [usual scenarios](probe.md#scenarios) to `POST {base_url}/responses` and judges them the same way. Only the wire format differs. This page lists the shapes the probe sends and expects, and their sources. For options and request counts, see the [probe guide](probe.md).
 
 ## Sources
 
@@ -64,19 +50,7 @@ An `error` object with no output is reported as an error.
 
 ## Follow-up with the received call IDs
 
-`call-id-roundtrip` sends two requests per mode. The first asks for two
-`get_weather` calls (Paris and Tokyo) and is judged like `parallel-calls`. Each
-returned `function_call` must have a `call_id`, and the two must differ. The
-second request repeats the `input`, adds each received call as a
-`function_call` item with its `call_id`, `name` and `arguments` unchanged, and
-adds a `function_call_output` with a fixed result string for that city under the
-same `call_id`. Its reply must answer in content without another call. The probe
-never runs a tool. Chat sends the same sequence as an assistant message with
-`tool_calls` and one `role: "tool"` message per `tool_call_id`.
-
-If the first reply fails, or a call ID is missing or repeated, the second
-request is not sent. If the server rejects the second request, the row is an
-`error`. The structural comparison for this scenario uses the first replies.
+The [probe guide](probe.md#call-ids) describes `call-id-roundtrip`. On the wire, the second request repeats the `input`, adds each received call as a `function_call` item with its `call_id`, `name` and `arguments` unchanged, and adds a `function_call_output` with a fixed result string under the same `call_id`. Chat sends the same sequence as an assistant message with `tool_calls` and one `role: "tool"` message per `tool_call_id`.
 
 ## Streaming response
 
@@ -115,12 +89,4 @@ report, so the marker checks treat it the same way as chat's `reasoning_content`
 
 ## Tests
 
-`tests/probe/conftest.py` serves `/v1/responses` from the same canned turns as
-`/v1/chat/completions`. It returns a `response` object, or the event sequence
-from the function-calling guide's "Output events" example. The quirk flags
-`done_arguments`, `omit_completed`, `omit_id`, `ignore_stream` and `error_event`
-produce the failures that `tests/probe/test_probe_responses.py` checks. The mock
-is hand-written test data, not a recording of a real server.
-`tests/probe/test_mcp_server.py` runs the MCP tool's limits, refusals, redaction
-and cancellation once per `api` value, and compares its outcomes with the CLI's
-against the same mock.
+`tests/probe/conftest.py` serves `/v1/responses` from the same canned turns as `/v1/chat/completions`, following the "Output events" example in the function-calling guide. Its quirk flags produce the failures that `tests/probe/test_probe_responses.py` checks. The mock is hand-written test data, not a recording of a real server. No run against a real Responses API server is recorded here.

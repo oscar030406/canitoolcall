@@ -14,7 +14,7 @@ output says so.
 Python engines use changed-file overlays. Ollama (Go) and llama.cpp (C++)
 build complete base/head sources in separate temporary directories. Their
 normal pinned builds are untouched; existing vocab-only GGUFs are reused.
-Compiled builds require bash, git, Go/CMake/C++ as documented in AGENTS.md.
+Compiled builds require bash, git, Go/CMake/C++ as documented in docs/compiled-verification.md.
 
 Usage (from the repo root, after `bash scripts/engines/<engine>.sh`):
 

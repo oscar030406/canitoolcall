@@ -1,22 +1,24 @@
-# MCP Registry release check
+# MCP Registry entry
 
-[server.json](mcp-registry/server.json) was published to the Registry as `io.github.redd34/canitoolcall` **0.4.0** on 2026-12-22 (status `active`). `--lookup-only` needs 0.4.0 or later (0.3.0 lacks it). For use from a checkout, see [agent client setup](agent-clients.md). Nothing in the build or tests submits this listing.
+`io.github.redd34/canitoolcall` **0.4.0** has been in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=canitoolcall) since 2026-12-22. The entry is [server.json](mcp-registry/server.json). It starts the lookup-only server, with `lookup`, `list_families` and `list_engines` and no `probe`.
+
+To add the server to Claude Code, Codex or another client yourself, follow [the MCP page](agent-clients.md).
 
 ## What a client should run
 
-A client that supports [Registry runtime and package arguments](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) should construct the equivalent of this command **after 0.4.0 is available**.
+A client that supports [Registry runtime and package arguments](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) should build this command:
 
 ```sh
 uvx --with 'canitoolcall[mcp]==0.4.0' canitoolcall@0.4.0 mcp --lookup-only
 ```
 
-The [Registry checks the PyPI project](https://modelcontextprotocol.io/registry/package-types#pypi-packages) by its bare name, `canitoolcall`. The [uvx runtime argument](https://docs.astral.sh/uv/reference/cli/#uv-tool-run--with) installs the extra at the same version. This keeps the main install small and avoids a separate wrapper package. Keep the server version, package version and extra pin together when retargeting a release.
+Check the command your client resolved before you enable it. Without `--with`, the server stops and asks for the `mcp` extra. Without `--lookup-only`, it also offers `probe`, which can send requests to localhost. If the client drops either one, configure it by hand.
 
-The server reads the public matrix by default. It offers only `lookup`, `list_families` and `list_engines`. Check the resolved command before enabling a client. If the client omits either argument list, configure it manually. Dropping `--lookup-only` from the full server enables probes, including requests to localhost.
+The Registry [checks the PyPI project](https://modelcontextprotocol.io/registry/package-types#pypi-packages) by its bare name, so `--with` installs the extra at the same version. For a new release, change the server version, the package version and the extra's pin together.
 
 ## Check a candidate locally
 
-Use a fresh directory and the wheel built from the intended release commit. Fetch the [official schema](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) once for local validation. Tests use no network.
+Run this from the release commit, before the [publishing steps](PUBLISHING.md). It downloads the official schema once. Then it checks the manifest, builds the wheel, runs the [ten stdio checks](agent-clients.md#ten-checks) on it and compares versions.
 
 ```sh
 (
@@ -46,8 +48,6 @@ PY
 )
 ```
 
-The version assertion deliberately fails on a checkout that still reports 0.3.0. Before that assertion, the installed wheel builds a site from the December 17 archive and runs ten stdio checks, including a local lookup and rejection of `probe` as an unknown tool. Local lookup links reveal the matrix directory to the client.
+The last assertion fails if the checkout and `server.json` name different versions.
 
-## Before publication
-
-After the [PyPI release](PUBLISHING.md), inspect the exact version's PyPI metadata at `https://pypi.org/pypi/canitoolcall/0.4.0/json`. Its `info.description` must contain the README marker matching `io.github.redd34/canitoolcall`. Repeat the stdio check with the released package and the command above. Check the current [Registry publishing instructions](https://modelcontextprotocol.io/registry/quickstart) before a maintainer submits the manifest. Local schema validation cannot establish public ownership or verify a particular client's command construction.
+The Registry also needs the `mcp-name` marker from the README in the description of that version on PyPI (`https://pypi.org/pypi/canitoolcall/<version>/json`). So publish to PyPI first, look for the marker there, and repeat the client command with the released package. A local check cannot prove ownership or show how a particular client builds the command.

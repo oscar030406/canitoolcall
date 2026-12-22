@@ -1,80 +1,132 @@
-# Testing a parser change with the pytest plugin
+# Test your engine's parser with pytest
 
-A local trial on 2026-12-17 ran five Gemma 4 fixtures against the [Transformers v5.27.1 source tree](https://github.com/huggingface/transformers/tree/7c10499824af65dad91c0f7e0122ab6282d5994c). All five passed strictly in each of three runs. A separate sixth fixture caught a real difference between streaming and non-streaming. This is a small regression check for a parser change. The full family includes other known failures.
+For maintainers of an inference engine. The `canitoolcall` package contains the fixtures and a pytest plugin. The plugin does nothing until a test asks for one of its fixtures, so installing it does not change your other tests. No GPU, model weights or server are needed.
 
-The demo patch stays in a local Transformers checkout, as requested in [#28](https://github.com/redd34/canitoolcall/issues/28). No upstream PR or issue was opened. The CLI commands below let anyone verify the same cases without the patch.
-
-## What the test covers
-
-The [pytest plugin](../src/canitoolcall/pytest_plugin.py) supplies `canitoolcall_fixture` and `canitoolcall_family`, with each fixture ID in the pytest node name. The local module checks that Transformers resolves to the checkout's `src` directory. A module-scoped [TransformersAdapter](../src/canitoolcall/adapters/transformers.py) reuses the tokenizer across cases.
-
-1. Build `ReplayInput.from_fixture(fixture, family)` and require recorded token IDs. Pass the fixture's tools to `adapter.parse`, which calls `tokenizer.parse_response`. Run `assert_conforms(fixture, result)` with strict defaults.
-2. Split the same IDs with `split(ids, ChunkStrategy.parse(strategy))`. For each split, `adapter.parse_stream` drives Transformers' own `ResponseParser`. Check its output with both `assert_conforms` and `assert_equivalent(result, streamed)`.
-3. Use `token` for the one-token steps emitted by `transformers serve`. Also exercise `rand:1:8` for a deterministic stress test with seed 1 and groups of one to eight IDs. The local test asserts both paths. Only the realistic stream affects the public matrix verdict.
-
-## Reproduce the parser results without the demo patch
-
-Start in [CanIToolCall at 8ed1daf](https://github.com/redd34/canitoolcall/tree/8ed1daf49eaec1e1c4510fda0f6f0e2a9b382a82) with Python 3.12 and uv. Use a separate environment so the engine dependencies stay out of the core development environment.
+## Install
 
 ```sh
-DEMO="$(mktemp -d)/env"
-UV_PROJECT_ENVIRONMENT="$DEMO" uv sync --frozen --extra transformers
+pip install 'canitoolcall==0.4.0'
 ```
 
-The trial used the cached tokenizer and chat and response templates from [google/gemma-4-31B-it at 842da379](https://huggingface.co/google/gemma-4-31B-it/tree/842da3794eaa0b77d5f08bae87a17459d91ff475). If you need to warm this cache, run the following once with Hub access. No model weights, PyTorch, GPU or running server are needed.
+The fixtures ship inside the package, so the version pin also fixes the set of tests.
+
+## Write the tests
+
+Create `tests/test_canitoolcall.py`. You supply the names that start with `my_` or `MY_`. The rest comes from the package.
+
+```python
+from canitoolcall.chunking import split
+from canitoolcall.pytest_plugin import assert_conforms, assert_equivalent
+
+
+def test_conformance(canitoolcall_fixture):
+    result = my_engine_parse(canitoolcall_fixture)
+    assert_conforms(canitoolcall_fixture, result)
+
+
+def test_streaming(canitoolcall_fixture, canitoolcall_strategy):
+    ids = canitoolcall_fixture.output_token_ids or my_tokenize(canitoolcall_fixture.raw_output)
+    groups = split(ids, canitoolcall_strategy, special=MY_SPECIAL_TOKEN_IDS)
+    streamed = my_engine_parse_stream(canitoolcall_fixture, groups)
+    assert_conforms(canitoolcall_fixture, streamed, soft=True)
+    assert_equivalent(my_engine_parse(canitoolcall_fixture), streamed)
+```
+
+- **`my_engine_parse`** builds a request, runs your tool and reasoning parsers on the output, and returns a [`ParseResult`](../src/canitoolcall/results.py) or this dict:
+
+  ```python
+  {"content": None, "reasoning_content": None, "tool_calls": [{"name": "search", "arguments_raw": '{"q": "cats"}'}]}
+  ```
+
+  If your parser raises, return `ParseResult(exception="Type: message")`. Some fixtures accept that.
+- **`my_engine_parse_stream`** feeds the token groups to your streaming parser one at a time. Join the deltas by `index`, as an OpenAI client does.
+- **`MY_SPECIAL_TOKEN_IDS`** is the set of special token IDs in your tokenizer. Only the `special` strategy uses it.
+- **`soft=True`** accepts leading and trailing whitespace differences, which the matrix shows as a soft pass. Leave it out to be strict.
+
+`assert_conforms` compares with the expected parse. `assert_equivalent` compares streaming with non-streaming. Both print a diff. This is a stream that merged two calls:
+
+```text
+E   -        "q": "cats"
+E   +        "<invalid JSON>": "{\"q\": \"cats\"}{\"q\": \"dogs\"}"
+```
+
+### Use every input in the fixture
+
+If your code ignores one of these, a correct parser can fail:
+
+- **`models[0]` and `tokenizer`:** choose the parser and load the tokenizer from these. One family can need several parsers.
+- **`tools`, `thinking` and `generation_prompt`:** build the prompt with the tools and the thinking setting (`None` means the template's default). `generation_prompt` is the text the template adds before the reply. If it opens `<think>`, the output starts inside the reasoning, and your parser must know that. vLLM needs `prompt_token_ids` for this. Without them, calls come out as content.
+- **`output_token_ids`:** use these. Encoding `raw_output` again can give different tokens.
+- **Stop token:** it is not in the output. Add it only if your server passes it to the parser.
+- **`truncated`:** if true, the finish reason is `length` and there was no stop token.
+- **`assumes`:** skip a fixture that has this, unless your server meets the condition.
+
+The [adapter contract](DESIGN.md#adapter-contract), rules 2 to 5, has the details for each engine. The [vLLM adapter](../src/canitoolcall/adapters/vllm.py) is a working example.
+
+## Choose what to run
+
+Always give the path of the test file. Without it, pytest also runs the rest of your suite.
 
 ```sh
-"$DEMO/bin/python" -c 'from transformers import AutoTokenizer; AutoTokenizer.from_pretrained("google/gemma-4-31B-it", revision="842da3794eaa0b77d5f08bae87a17459d91ff475")'
+pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes
+pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes --canitoolcall-tag parallel-calls
+pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes --canitoolcall-strategy token
 ```
 
-Run these checks from the same shell. The first command returned 5 passes. The second is a **negative control** and intentionally exits 1. Both runs had zero unsupported cases and zero harness errors.
+| Option | Selects |
+|---|---|
+| `--canitoolcall-family SLUG` | One [model family](formats/README.md). Repeat for more |
+| `--canitoolcall-tag TAG` | Fixtures with a tag, such as `parallel-calls`, `reasoning`, `truncated` or `unicode` |
+| `--canitoolcall-strategy ID` | How the stream is split. The default is eight: `one`, `special`, `token` and `rand:1:8` to `rand:5:8`. If your server sends one token per event, use `token` |
+| `--canitoolcall-fixtures PATH` | Your own copy of the fixtures |
+
+For CI, start with one family, such as the first command. Check that tests ran. A misspelled family selects nothing, and pytest then reports skipped tests and exits 0.
+
+Each test name contains the fixture ID, so you can run one case:
 
 ```sh
-"$DEMO/bin/canitoolcall" run --engine transformers --python "$DEMO/bin/python" \
-  --family gemma4 --strategy token --strategy rand:1:8 \
-  --id gemma4/no-call --id gemma4/single-call \
-  --id gemma4/nested-objects-and-arrays --id gemma4/unicode-emoji \
-  --id gemma4/parallel-three-calls --env HF_HUB_OFFLINE=1 --out "$DEMO/green"
-
-"$DEMO/bin/canitoolcall" run --engine transformers --python "$DEMO/bin/python" \
-  --family gemma4 --strategy token --id gemma4/sglang-text-around-call \
-  --env HF_HUB_OFFLINE=1 --out "$DEMO/red"
+pytest "tests/test_canitoolcall.py::test_conformance[qwen3-hermes/single-call-thinking]"
 ```
 
-The [negative fixture](../fixtures/gemma4/engine-tests.jsonl#L14) places text on both sides of a tool call. Non-streaming returned `"after"`. Token streaming preserved `"Some text before  after"`, the expected content including both spaces. The CLI reported `expected_match` and `stream_equals_nonstream` failures. The fixture's `sglang` prefix identifies its origin. Transformers was the parser under test.
+## Mark known failures
 
-## Re-run the local pytest trial
+Start the list from your engine's failing cases in the [matrix](https://redd34.github.io/canitoolcall/). [Upstream reports](upstream-reports.md) gives the engine's issue for several of them. Use pytest's own `xfail` in `tests/conftest.py`:
 
-For a maintainer with the separate demo patch applied, use the same environment as above. Set `TRANSFORMERS` to the pinned engine checkout. The explicit node IDs make a missing fixture a collection error. The file is opt-in so normal pytest discovery leaves it alone.
+```python
+import pytest
 
-```sh
-uv pip install --python "$DEMO/bin/python" pytest-xdist==3.9.0 pytest-env==1.11.1
-export PATH="$DEMO/bin:$PATH"
-cd "$TRANSFORMERS"
-export PYTHONPATH="$PWD/src" HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
-python -m pytest -q --canitoolcall-family gemma4 \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/no-call]' \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/single-call]' \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/nested-objects-and-arrays]' \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/unicode-emoji]' \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/parallel-three-calls]'
+# (test function, fixture ID) -> the issue that tracks it
+KNOWN_FAILURES = {
+    ("test_conformance", "qwen3-hermes/truncated-in-reasoning"): "issue URL",
+    ("test_streaming", "qwen3-hermes/truncated-in-reasoning"): "issue URL",
+}
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        params = item.callspec.params if hasattr(item, "callspec") else {}
+        fixture_id = getattr(params.get("canitoolcall_fixture"), "id", None)
+        reason = KNOWN_FAILURES.get((getattr(item, "originalname", None), fixture_id))
+        if reason:
+            item.add_marker(pytest.mark.xfail(reason=reason, strict=True, raises=AssertionError))
 ```
 
-To see the assertion diff independently, run the following command. It fails on the non-streaming assertion before the streaming checks run. The separate CLI replay above confirms the streamed result.
+With `strict=True`, a fixed case fails the run until you remove its entry. If a streaming case fails for some splits only, use `strict=False` for it.
 
-```sh
-python -m pytest -q --tb=short --canitoolcall-family gemma4 \
-  'tests/utils/canitoolcall_conformance.py::test_parse[gemma4/sglang-text-around-call]'
-```
+If you think an expected value is wrong, [open an issue](https://github.com/redd34/canitoolcall/issues/new?template=bug_report.yml). The rules for cut-off and malformed output are in the [recovery contract](formats/recovery.md).
 
-## Cost and proposed pilot
+## Without Python
 
-Measured on macOS 15.7.4 arm64, Python 3.12.13, pytest 9.1.1 and tokenizers 0.23.3. Each row starts a fresh process with cached assets and performs five non-streaming parses and ten streamed parses. Wall time includes imports and collection, measured with `/usr/bin/time -p`. It excludes installation and cache warming.
+Read [`fixtures/<family>/*.jsonl`](../fixtures/), one JSON object per line. For each fixture:
 
-| Run | Pytest time | Wall time | Passed |
-| --- | ---: | ---: | ---: |
-| 1 | 2.06 s | 5.23 s | 5/5 |
-| 2 | 1.52 s | 2.75 s | 5/5 |
-| 3 | 1.57 s | 2.84 s | 5/5 |
+1. Offer `tools`, and feed `output_token_ids` through your own detokenizer and parser. [Use every input in the fixture](#use-every-input-in-the-fixture). In the JSON, `truncated` is a tag.
+2. Compare the result with `expected`, with arguments compared as parsed JSON. If the fixture has `expected_error` instead, any outcome in its `accept` list passes.
+3. Repeat with the IDs split into different groups. The result must not change.
 
-**Maintainer pitch.** Try these five cases as an opt-in check on two revisions that touch chat parsing. They cover plain text, a single call, nested arguments, Unicode and three ordered calls. Each failure identifies the fixture and prints a diff. The local median was 2.84 seconds per invocation. Measure the first cache fill and the warm run on your own CI runner before deciding whether to keep the check.
+The [spec](../spec/README.md) defines the fields and checks.
+
+## What has been tried
+
+On 2026-12-22, the test code on this page ran against the Transformers 5.27.1 parser for all 51 Gemma 4 fixtures: 459 tests in about 3 seconds, 312 passed and 147 failed. A failing fixture counts up to nine times, once without streaming and once per split. The 147 failures come from 17 fixtures. Ten of them also fail in the [December 17 snapshot](../results/2026-12-17/README.md). The other seven differ only in whitespace, which the matrix counts as a soft pass. With `soft=True` in all three assertions, only the ten fail.
+
+The `xfail` code ran with a small stand-in parser only.

@@ -4,27 +4,10 @@ An adapter replays a fixture's raw output through ONE engine's real parser
 code, pinned to a version. It runs inside that engine's isolated venv (see
 ``canitoolcall.adapters.worker``), so this module is standard-library only.
 
-Contract (every adapter MUST honour these; each was found by the engine spike
-breaking without it — see docs/DESIGN.md "Faithfulness requirements"):
-
-1. **Token ids first.** :meth:`Adapter.units` returns the output token ids:
-   ``ReplayInput.token_ids`` when the fixture has them, else the engine's
-   tokenizer encoding of ``ReplayInput.text``. Chunks are groups of these ids.
-2. **Engine detokenization.** Text deltas are produced from the id groups with
-   the engine's own (incremental) detokenizer and its effective request
-   settings (e.g. vLLM ``adjust_request`` + v1 ``IncrementalDetokenizer``;
-   SGLang ``skip_special_tokens=False``; llama.cpp/Ollama render only
-   ``preserved_tokens`` from a vocab-only GGUF).
-3. **Serving-layer entry points.** Call the same functions the engine's
-   OpenAI-compatible server calls, with the same arguments (e.g. vLLM
-   ``parse_delta(..., prompt_token_ids=...)``, SGLang reasoning parser before
-   the function-call parser, ``parse_stream_end`` at finish).
-4. **Engine exceptions are outcomes.** If the engine's parser raises, catch it
-   and return ``ParseResult(exception="Type: message")``. Only raise
-   (anything) for *harness* problems; the runner records those as ``error``.
-5. **Pin everything.** :meth:`Adapter.parser_config` returns every input to the
-   parser configuration (parser names, template source + sha256,
-   enable_thinking / reasoning_format, tokenizer mode) so results reproduce.
+Every adapter must follow the ten numbered rules under "Adapter contract" in
+docs/DESIGN.md. Comments here and in the adapters cite them as "rule N". The
+method docstrings below say what each method must return; the rules say how to
+stay faithful to the engine.
 
 Stop tokens (DESIGN.md adapter rule 5): fixtures end *before* the stop token.
 An adapter may re-append the stop token that ended generation, but never when
@@ -264,7 +247,11 @@ class Adapter(abc.ABC):
 
     @abc.abstractmethod
     def units(self, raw: ReplayInput) -> list[int]:
-        """Output token ids that chunking strategies group (contract rule 1)."""
+        """Output token ids that chunking strategies group (DESIGN.md adapter rule 1).
+
+        ``raw.token_ids`` when the fixture has them, else the engine tokenizer's
+        encoding of ``raw.text``.
+        """
 
     @abc.abstractmethod
     def parse(self, raw: ReplayInput, tools: Sequence[ToolSpec]) -> ParseResult:
