@@ -30,7 +30,7 @@ the wheel)::
     $ pytest tests/test_canitoolcall.py --canitoolcall-family qwen3-hermes --canitoolcall-family glm
 
 Each generated test id is the fixture id (and the strategy id), e.g.
-``test_conformance[qwen3-hermes/parallel-two-calls-unicode]``, so a failure
+``test_conformance[qwen3-hermes/parallel-two-calls-thinking]``, so a failure
 names the exact fixture to replay. ``my_engine_parse`` is the engine's own
 glue: build a request with ``fixture.tools``, run the tool/reasoning parser on
 ``fixture.raw_output`` and return a :class:`~canitoolcall.results.ParseResult`

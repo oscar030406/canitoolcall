@@ -1,6 +1,6 @@
 # When reasoning arrives but the tool call is missing
 
-A client receives reasoning but an empty `tool_calls` list. Check the original model output for an actual tool message after reasoning. Mentioning a tool inside reasoning alone does not request a call.
+A client receives reasoning but an empty `tool_calls` list. This example is from SGLang 1.0.0 and gpt-oss. For other symptoms, start at [troubleshooting](troubleshooting.md).
 
 ## What broke in this case
 
@@ -10,11 +10,11 @@ A client receives reasoning but an empty `tool_calls` list. Check the original m
 <|end|><|start|>assistant to=functions.search<|channel|>commentary <|constrain|>json<|message|>{"query": "weather Paris"}
 ```
 
-**Why the call went missing.** SGLang 1.0.0's gpt-oss detector does not recognise a recipient in the role header. The [November triage](../results/2026-11-15/triage.py#L221-L224) recorded the same issue on SGLang 0.5.20 as `sglang-gpt-oss-role-header-recipient`. [SGLang PR #44780](https://github.com/sgl-project/sglang/pull/44780) proposes support for this header form.
+**Why the call went missing.** SGLang 1.0.0's gpt-oss detector does not recognise a recipient in the role header. The [November triage](../results/2026-11-15/triage.jsonl) recorded the same gap on SGLang 0.5.20 as `sglang-gpt-oss-role-header-recipient`. We reported it in [sglang#41315](https://github.com/sgl-project/sglang/issues/41315), which the inactivity bot closed. [SGLang PR #44780](https://github.com/sgl-project/sglang/pull/44780), open on 2026-12-22, proposes support for this header form.
 
 Harmony permits both positions. History renderers put the recipient next to `assistant`, as shown above. Models normally generate it after the channel, in the form SGLang parses.
 
-The control fixture [`gpt-oss/harmony-spec-receiving-tool-calls`](../fixtures/gpt-oss/imported.jsonl#L20) passed in the same SGLang 1.0.0 run. It also has reasoning followed by a call. Its call header starts with `<|start|>assistant<|channel|>commentary to=functions.get_weather`. Check the position of `to=` before assuming the server loses all calls after reasoning.
+The control fixture [`gpt-oss/harmony-spec-receiving-tool-calls`](../fixtures/gpt-oss/imported.jsonl#L20) passed in the same run. It also has reasoning followed by a call, but its call header starts with `<|start|>assistant<|channel|>commentary to=functions.get_weather`. So SGLang does not lose every call after reasoning. The position of `to=` decides.
 
 SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt-oss-20b` tokenizer at `6cee5e8`, reasoning enabled, `tool_choice=auto` and `skip_special_tokens=false`. The adapter appended the `<|call|>` stop token, which the engine kept.
 
@@ -26,7 +26,7 @@ SGLang 1.0.0 used `gpt-oss` for both tool and reasoning parsing, the `openai/gpt
 
 `expected_match` failed in both modes. Only the non-streaming result failed `no_leakage`. The `stream_equals_nonstream` failure points to the content difference, even though both modes lost the same call.
 
-The [December 16, 2026 nightly](https://github.com/redd34/canitoolcall/actions/runs/49819865605) ran on Linux x86_64 at [8ed1daf](https://github.com/redd34/canitoolcall/tree/8ed1daf49eaec1e1c4510fda0f6f0e2a9b382a82). An offline replay on macOS arm64 on December 17 at [0390878](https://github.com/redd34/canitoolcall/tree/03908786fc791c57629359d7e71419effc4d9d70) matched the entire case, including parser configuration, observations and checks. This is evidence for one rendered input with the 20B configuration. The fixture also lists the 120B model as sharing the format. This replay cannot establish the 120B model's behavior or how often a live server receives this header.
+The committed [December 17, 2026 snapshot](../results/2026-12-17/README.md) records this case ([CI run 50025822345](https://github.com/redd34/canitoolcall/actions/runs/50025822345), Linux x86_64). An offline replay on macOS arm64 gave the same parser configuration, output and checks. This covers one rendered input with the 20B configuration. It does not show the 120B model's behavior, or how often a live server receives this header.
 
 ## Reproduce the case
 
@@ -41,7 +41,7 @@ fetch("openai/gpt-oss-20b", "6cee5e81ee83917806bbde320786a8fb61efebee", ALLOW)
 PYTHON
 ```
 
-Replay just this fixture offline. Expect exit code `1` with one failure and zero errors.
+Replay this one fixture offline. Expect exit code `1` with one failure and zero errors.
 
 ```sh
 uv run --offline --frozen canitoolcall run --engine sglang \
@@ -49,7 +49,7 @@ uv run --offline --frozen canitoolcall run --engine sglang \
   --observed all --out results/harmony-search
 ```
 
-Inspect the saved report in a separate command.
+Then print the result from the saved report.
 
 ```sh
 uv run --offline --frozen python - <<'PYTHON'
@@ -67,6 +67,7 @@ PYTHON
 
 ## Check another failure
 
-1. Locate the end of reasoning and the next message's recipient, channel and stop token. Check which header form the model output uses.
-2. Compare `reasoning_content`, `content` and `tool_calls` separately. A complete reasoning field and a clean content field can coexist with a lost call.
-3. If you have sanitized wire events, check for structured tool deltas before blaming the client. If they are present, inspect how the client combines them. If they are absent, compare the parser configuration and original output with the fixture. Never execute a call inferred from free text.
+1. Check the original model output for an actual tool message after the reasoning. Mentioning a tool inside reasoning does not request a call.
+2. Find the next message's recipient, channel and stop token. Check which header form it uses.
+3. Compare `reasoning_content`, `content` and `tool_calls` separately. A complete reasoning field and a clean content field can coexist with a lost call.
+4. Check the wire events for structured tool deltas. If they are present, inspect how the client combines them. If they are absent, compare the parser configuration and original output with the fixture. Never execute a call inferred from free text.

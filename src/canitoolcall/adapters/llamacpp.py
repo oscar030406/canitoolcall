@@ -2,8 +2,8 @@
 (``common/chat.h``) via a small compiled C++ harness, the way ``llama-server``
 drives it.
 
-Owner: llama.cpp adapter builder (see docs/DESIGN.md). The harness source lives
-in ``harnesses/llamacpp/`` and is built by ``scripts/engines/llamacpp.sh``
+It follows the adapter contract in docs/DESIGN.md. The harness source lives in
+``harnesses/llamacpp/`` and is built by ``scripts/engines/llamacpp.sh``
 against llama.cpp pinned at :attr:`LlamaCppAdapter.pinned_version` into
 ``.engines/llamacpp/`` (gitignored). No model weights are involved: the parser
 comes from the chat template, and text comes from a vocab-only GGUF made by
@@ -33,7 +33,7 @@ JSON lines over stdin/stdout, see ``harnesses/llamacpp/replay.cpp``):
   ``compute_diffs``; the final response re-parses with ``is_partial=false``.
   The deltas are accumulated OpenAI-client style here (:func:`accumulate`).
 
-Template source (contract rule 7). ``llama-server`` uses the template embedded
+Template source (DESIGN.md adapter rule 7). ``llama-server`` uses the template embedded
 in the GGUF, which ``convert_hf_to_gguf.py`` copies from the HF repo at the
 converted revision: source ``gguf`` (the default). llama.cpp also ships
 curated copies in ``models/templates/`` that users pass with

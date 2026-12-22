@@ -45,4 +45,12 @@ The nightly workflow runs `uv run canitoolcall run --engine <engine> --out resul
 
 Every finding has a `repro` command that replays one of its fixtures through the harness. Four findings also have `direct_repro` scripts in `repro/`, which call the engine's own API with no canitoolcall code. Run each one with that engine's interpreter, for example `HF_HUB_OFFLINE=1 .venvs/sglang/bin/python results/2026-11-15/repro/sglang_qwen25_one_delta.py`.
 
-Upstream reports filed by this project are listed in the main [README](../../README.md#reported-upstream); since then it has also posted a patch on ollama/ollama#18663 (#37). Findings classified `engine_bug_known_upstream` match an issue someone else already filed, linked in `upstream`. Draft reports for the other findings are in `RELEASE_CHECKLIST.md` §7. Re-check each finding against the engine's latest release before filing it.
+Upstream reports filed by this project are listed in [upstream reports](../../docs/upstream-reports.md), with their current state. Findings classified `engine_bug_known_upstream` match an issue someone else already filed, linked in `upstream`. Draft reports for the other findings are in section 7 of [`v0.4.0:RELEASE_CHECKLIST.md`](https://github.com/redd34/canitoolcall/blob/v0.4.0/RELEASE_CHECKLIST.md). Re-check each finding against the engine's latest release before filing it.
+
+**Corrections, 2026-12-22:**
+
+- `triage.jsonl` does not record this project's own reports. Findings such as `vllm-llama3-json-content-swallowed` have `upstream: null` although they were reported on 2026-09-26. Use the upstream reports page instead.
+- `llamacpp-mistral-bos-rejects-calls` names the wrong cause. For Mistral-Small-3.2 the trigger is the EOS token, not BOS, and a live server probably returns correct calls. For Mistral-7B-v0.3 neither token matters.
+- `llamacpp-deepseek-v3-preserved-tokens` describes only the parse error. The tool grammar that llama.cpp generates for these templates also rejects a real call, so a live server may show a different symptom.
+
+The last two come from replays with a modified harness and no model weights. See the llama.cpp findings in [upstream reports](../../docs/upstream-reports.md#llamacpp) and the [known fidelity limits](../../docs/DESIGN.md#known-fidelity-limits).

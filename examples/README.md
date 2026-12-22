@@ -1,32 +1,29 @@
 # Diagnose a tool-call problem from a local client
 
-[diagnose.py](diagnose.py) reads the same JSON as [`canitoolcall lookup`](../README.md#faq). It needs a model ID, an engine and an explicit matrix source. It never calls an inference server.
+Two small examples that read parser replay results from a matrix. Neither contacts an inference server. To work from a symptom instead, start at [troubleshooting](../docs/troubleshooting.md).
 
-From a checkout with dependencies installed (`uv sync`), build a site from the November snapshot and open the diagnostic offline.
+## Look up one model from the command line
+
+[diagnose.py](diagnose.py) prints the replay result for a model and engine, and can add a local probe summary. From a checkout, after `uv sync`, build a site from the December snapshot and run it offline:
 
 ```sh
-uv run --offline canitoolcall matrix --results results/2026-11-15
+uv run --offline canitoolcall matrix --results results/2026-12-17
 uv run --offline python examples/diagnose.py deepseek-ai/DeepSeek-V3.2 \
   --engine ollama --matrix site/_build/matrix.json
 ```
 
-With the current corpus, the snapshot's fixtures differ and lookup links to the **family** page. Its passing cases cannot establish support for DeepSeek-V3.2. Keep the HTML pages beside the matrix for working offline links. Local links include filesystem paths, so review them before sharing.
+The [snapshot](../results/2026-12-17/README.md) has 17 unsupported fixtures for this model on Ollama `7af39318`, with the reason. No parser verdict exists, so this neither confirms nor rules out support.
 
-For current results, explicitly request the [published matrix](https://redd34.github.io/canitoolcall/matrix.json). Only the matrix is fetched. The model, engine and any local summary stay on your machine.
+- **Newest results:** use `--published` instead of `--matrix`. Only the public [matrix.json](https://redd34.github.io/canitoolcall/matrix.json) is fetched.
+- **Your own probe:** add `--summary summary.json`, written by `probe --summary-json summary.json`. The example shows its counts and lists failed or errored checks. It rejects detailed reports. The summary names no model or engine, so check those yourself.
+- **Links:** keep the HTML pages beside the matrix. Local links contain file paths, so review them before sharing.
+- **Exit codes:** 0 means the example ran, even for a failing replay. Unknown models, family names and invalid inputs return 2.
 
-```sh
-uv run python examples/diagnose.py deepseek-ai/DeepSeek-V3.2 --engine ollama --published
-```
-
-Check the pin and date. For example, the [December 16, 2026 replay](https://github.com/redd34/canitoolcall/actions/runs/49819865605) recorded 17 unsupported fixtures for this model on Ollama `7af39318`. None yielded a parser verdict. A model page identifies which fixtures used that model directly and which used a different model with the same format. For failures, compare the failing mode and parser settings with your deployment.
-
-To compare a previous local probe, append `--summary summary.json` to either diagnostic command. Use the output of `probe --summary-json summary.json`. The client rejects detailed reports, shows counts and lists failed or errored checks. Verify the probed model and engine version separately because the summary omits both. A live failure alone cannot identify a parser bug.
-
-Exit code 0 means the diagnostic ran, even for a failing replay. Unknown models, family-only queries and invalid inputs return 2.
+If the fixtures have changed since the snapshot, lookup reports the family only, with no verdict for your model. See [reading a lookup](../README.md#reading-a-lookup).
 
 ## Show evidence from a client's tool-call error path
 
-[client_diagnostic.py](client_diagnostic.py) is for agent frameworks and chat clients. When a tool call from a local model arrives malformed or fails to parse, call `diagnose()` from that error path with the engine, the engine version if known, and the model's repository ID. It returns the original error followed by the newest replay for that model and engine, plus structured data (`outcome`, the lookup cell, `version_matches`). It never raises. It never contacts the inference server.
+[client_diagnostic.py](client_diagnostic.py) is for agent frameworks and chat clients. When a tool call from a local model fails to parse, call `diagnose()` with the engine, the engine version if known, and the model's repository ID. It returns the original error followed by the newest replay for that model and engine, plus structured data (`outcome`, the lookup cell, `version_matches`). It never raises.
 
 ```python
 from client_diagnostic import diagnose
@@ -45,7 +42,7 @@ show_user(found.text)  # found.outcome and found.data are for logs or a richer U
 | `unknown_model`, `unknown_engine`, `no_replay` | The matrix has nothing for this query. Family names and partial matches are treated as unknown, not guessed. |
 | `unavailable` | The matrix could not be read. The text is the bare original error. |
 
-When the engine version is given, the text says whether it matches the tested pin. It ignores a leading `v` and a local `+build` label, and accepts an abbreviated commit hash. Pass a repository ID such as `Qwen/Qwen3-8B`; a local alias such as an Ollama tag is reported as unknown. The lookup JSON carries no fixture IDs or unsupported reasons, so the text links the page that lists them. The matrix is loaded once per source and process with a 3-second timeout.
+When the engine version is given, the text says whether it matches the tested pin. It ignores a leading `v` and a local `+build` label, and accepts an abbreviated commit hash. Pass a repository ID such as `Qwen/Qwen3-8B`; a local alias such as an Ollama tag is reported as unknown. The lookup JSON has reason codes for unsupported cases (`unsupported_reasons`) but no fixture IDs. The text shows neither, and links the page that lists both. The matrix is loaded once per source and process with a 3-second timeout.
 
 Try it offline with the December snapshot:
 
@@ -59,7 +56,7 @@ uv run --offline python examples/client_diagnostic.py deepseek-ai/DeepSeek-V3.2 
   --engine mlx_lm --engine-version 0.31.0 --matrix site/_build/matrix.json --json
 ```
 
-The first shows a failing result with direct evidence, the second a pass that comes only from another model's fixtures, and the third an unsupported result for an older mlx-lm than the one tested. `--published` uses the public matrix instead. Only the matrix is fetched.
+The first shows a failing result with direct evidence, the second a pass that comes only from another model's fixtures, and the third an unsupported result for an older mlx-lm than the one tested. `--published` uses the public matrix instead.
 
 ### Without a dependency
 
@@ -111,9 +108,3 @@ for bad in response.invalid_tool_calls:
 ```
 
 `invalid_tool_calls` only lists calls that the server extracted but whose arguments did not parse. If the server's parser never recognized a call, the client receives plain text, and `invalid_tool_calls` stays empty. Run the diagnostic when a tool was expected but none arrived as well.
-
-[A draft note to client maintainers](../docs/drafts/client-integration-outreach.md) is awaiting review. It has not been sent.
-
-## Outreach draft for maintainer review
-
-> Would a link to the matching parser replay help users debug missing tool calls in your client? [This example](https://github.com/redd34/canitoolcall/tree/main/examples) shows the engine version, run date and fixture evidence alongside a local probe summary. Could you try it with one known failure and tell us whether the link helps you choose the next check?

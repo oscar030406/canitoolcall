@@ -25,7 +25,7 @@ fixtures/
     <topic>.jsonl         # one fixture per line, e.g. basic.jsonl, parallel.jsonl, edge.jsonl
 ```
 
-The family slug is the directory name, the `family` field, and the prefix of every `id` (`qwen3-hermes/parallel-two-calls-unicode`). Ids are stable forever. If content changes meaningfully, add a new id and delete the old one; never repurpose an id.
+The family slug is the directory name, the `family` field, and the prefix of every `id` (`qwen3-hermes/parallel-two-calls-thinking`). Ids are stable forever. If content changes meaningfully, add a new id and delete the old one; never repurpose an id.
 
 ## Fixture fields
 
@@ -128,7 +128,7 @@ Re-encoding text is lossy for some tokenizers (`mistral_common` never maps the t
 
   Returning a tool call for output that was cut off is deliberately **not** an accepted outcome (there is no `partial_call`). The model never finished that call. Its arguments are either invalid JSON, which crashes clients that parse them, or they were silently completed by the parser, and the client would then run a call the model never made. This includes a (partial) call that a streaming parse returned before it raised: the client had already received it. Some OpenAI-compatible servers return such a call together with `finish_reason: "length"`. A client that checks `finish_reason` can cope with that, but because it is unsafe by default, these fixtures judge it `fail`. The matrix shows these results under the `expected_error` check, so they can be told apart from mis-parses of complete output. When two parallel calls are cut in the second one, fixtures expect the first, complete call to be kept.
 
-  How malformed (complete but broken) output must be handled, how streaming and non-streaming results may differ on it, and how raised exceptions count are in the proposed [recovery contract](../docs/formats/recovery.md) ([#36](https://github.com/redd34/canitoolcall/issues/36)).
+  How malformed (complete but broken) output must be handled, how streaming and non-streaming results may differ on it, and how raised exceptions count are in the accepted [recovery contract](../docs/formats/recovery.md) ([#36](https://github.com/redd34/canitoolcall/issues/36)).
 
 ## Checks
 
@@ -156,7 +156,7 @@ Check details (policy of `canitoolcall.checks`):
 - **`expected_error`.** A result is `content_passthrough` when its content equals `raw_output`. Equality after stripping surrounding whitespace also counts, but that alone gives `soft_pass`.
 - **`no_leakage`** also scans tool names and JSON object keys. For `expected_error` fixtures, markers in `content` are allowed, since passing the raw text through is a graceful outcome.
 - **`arguments_schema`.** A call whose arguments equal the expected arguments passes even if they violate the schema: the model emitted them, and the engine returned them faithfully. An invalid tool schema is a fixture problem and gives `error`.
-- **Synthetic streams** get rows like any other stream, but those rows never count toward the case status, and `split_invariance` leaves them out. `char:<seed>` is always synthetic. Multi-token strategies (`one`, `special`, `rand:<seed>:<max>` with `max` > 1) are synthetic for engines whose server emits one event per generated token (llama-server, Ollama, transformers `serve`; the adapter's `tokens_per_step = "one"`), because no user of those engines can receive such a delta. The results file lists them in `run.synthetic_strategies`.
+- **Synthetic streams** get rows like any other stream, but those rows never count toward the case status, and `split_invariance` leaves them out. `char:<seed>` is always synthetic. Multi-token strategies (`one`, `special`, `rand:<seed>:<max>` with `max` > 1) are synthetic for engines whose server emits one event per generated token (llama-server, Ollama, transformers `serve`, `mlx_lm.server`; the adapter's `tokens_per_step = "one"`), because those servers normally send one token per event. The results file lists them in `run.synthetic_strategies`.
 - **Skipped strategies.** When the worker cannot run a requested strategy for a case, the case lists it in `skipped_strategies` with the reason. Examples: `special` when the adapter doesn't expose special token ids, and `char:*` when the adapter has no text-delta path.
 
 ### Unsupported reason codes
@@ -283,7 +283,7 @@ The scenario table groups fixtures by expected calls and reasoning, with separat
 | `page_scope`, `url` | The destination is a model page when available. Older model rows may still link to a family page. |
 | `report_url` | A GitHub new-issue link for the [result mismatch form](../.github/ISSUE_TEMPLATE/result_mismatch.yml), prefilled with this row's family, model (if named), engine, version and commit, run date, status and scope. The page link is included only when it is on the published site, never for a local or other matrix location. Opening it sends nothing; the person reviews the draft and submits it, or not. |
 
-At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. When the engine was given as an alias such as `llama.cpp` or `mlx-lm`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers (see the [README](../README.md#faq)).
+At the top level, `model` is the exact repository ID a model name resolved to, or `null` for a family query. A name without its organisation, or in another case, resolves to a model only when it matches one repository. When the engine was given as an alias such as `llama.cpp`, `mlx-lm` or `hf`, `engine_alias` is `{query, engine}`; it is absent otherwise. Ambiguous names, Ollama tags and quantized names are errors, not answers. The message lists candidate repository IDs when there are any.
 
 For a local matrix, both clients resolve links as `file:` URLs. Keep the generated site alongside the JSON file if you want to open these links locally. A remote matrix uses the source URL's directory without user credentials, query or fragment.
 
@@ -301,7 +301,7 @@ In `lookup --json` and the MCP `lookup` tool, each cell has `unsupported_reasons
 |---|---|
 | `last_tested_at` | The newest `run_finished_at` of the engine's columns. Only results files set it, so a failed attempt never refreshes it. `null` when the matrix has no evidence for the engine. |
 | `last_attempted_at` | When the latest nightly attempt was recorded (after all engine jobs ended). `null` when unknown, for example in a local build. |
-| `last_attempt` | `published` (this attempt's report is the evidence), `withheld` (the report validated, but another engine failed, so the night published nothing new), `failed` (setup, replay or report validation failed) or `unavailable` (the engine cannot run on the nightly platform: mlx-lm on Linux). `null` when unknown. |
+| `last_attempt` | `published` (this attempt's report is the evidence), `withheld` (the report validated, but another engine failed, so the night published nothing new), `failed` (setup, replay or report validation failed) or `unavailable` (the engine's setup reported that it cannot run on the nightly's platform, so it was skipped; today only `mlx_lm.sh` reports this, with exit 3). `null` when unknown. |
 | `status` | At `generated_at`: `unavailable` without evidence, `stale` when `last_tested_at` is more than `stale_after_hours` older, else `fresh`. |
 
 `stale_after_hours` is 72. A healthy nightly keeps evidence under about 30 hours old (03:17 UTC start, up to two hours of replay, and scheduled runs that GitHub may start late). One failed night takes it to about 54 hours, so 72 hours lets one bad night pass, since the failed attempt is reported separately, and marks the engine stale after a second night without new evidence. A static page cannot update its own status, so recompute it against your clock: `lookup` (CLI and MCP) does, and returns each row's `freshness` with `freshness_checked_at`, `stale_after_hours`, `generated_at` and `unavailable_engines`. For a matrix older than 1.4, lookup derives `last_tested_at` from the runs and leaves the attempt fields `null`.
@@ -333,9 +333,18 @@ Every JSON file has exactly the fields `schemaVersion` (`1`), `label`, `message`
 - `color` follows the status (the worst one for an engine): `pass` brightgreen, `soft pass` yellowgreen, `fail` red, `error` orange, `unsupported` lightgrey. A model badge with basis `shared` and status `pass` or `soft pass` is blue, and a model badge without a row is lightgrey.
 - Only the newest version of each engine (latest `run_at`, as in `cells`) has badges; the URL does not contain the version.
 
+To embed a badge, copy the Markdown snippet from the "Badges" section of a cell page or the "Badge" section of a model page. For the published site it looks like this:
+
+```md
+![qwen3-hermes on vllm](https://img.shields.io/endpoint?url=https%3A%2F%2Fredd34.github.io%2Fcanitoolcall%2Fbadges%2Fvllm%2Fqwen3-hermes.json)
+![vllm](https://img.shields.io/endpoint?url=https%3A%2F%2Fredd34.github.io%2Fcanitoolcall%2Fbadges%2Fvllm.json)
+```
+
+A family badge covers every fixture in the family, so it can overstate what was tested for one model. For a model card, use the model badge, linked to its `.html` page so the link survives a pin bump. For a fork, replace the site URL with yours, percent-encoded. Snippets use the URL given to `canitoolcall matrix --site-url URL`, or the published site's URL without it.
+
 ## Probe summary JSON
 
-`probe --summary-json PATH` and this checkout's Action produce the same JSON object.
+`probe --summary-json PATH` and the [GitHub Action](../docs/github-action.md) produce the same JSON object, both since 0.4.0.
 Use `-` as the CLI path to write JSON to stdout and counts to stderr.
 The summary has its own version, separate from the matrix and fixture schemas.
 

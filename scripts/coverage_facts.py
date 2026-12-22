@@ -135,7 +135,7 @@ def _row(cells: list[Any]) -> str:
 
 
 def results_table(m: dict[str, Any]) -> str:
-    """README "What we found": one row per engine of the snapshot."""
+    """README "Latest results": one row per engine of the snapshot."""
     head = [
         "| Engine | Version | Pass | Soft pass | Fail | Error | Unsupported |",
         "|---|---|---:|---:|---:|---:|---:|",

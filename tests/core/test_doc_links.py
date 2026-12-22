@@ -23,7 +23,8 @@ PUBLISHED = """
 AGENTS.md AGENTS.md#verify-an-upstream-fix-pr CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md LICENSE SECURITY.md
 THIRD_PARTY_NOTICES.md WISHLIST.md WISHLIST.md#other-ways-to-help docs/DESIGN.md docs/ROADMAP.md docs/agent-clients.md
 docs/coverage-facts.json docs/formats/README.md docs/formats/recovery.md docs/gemma4-streaming.md
-docs/github-action.md docs/malformed-arguments.md docs/mcp-registry.md docs/missing-call-after-reasoning.md
+docs/github-action.md docs/malformed-arguments.md docs/mcp-registry.md docs/probe.md docs/pytest-integration.md
+docs/troubleshooting.md docs/upstream-reports.md results/2026-09-25/triage.jsonl docs/missing-call-after-reasoning.md
 docs/probe-responses-api.md docs/probing-providers.md examples/README.md fixtures/ llms.txt
 results/2026-09-25/README.md results/2026-11-15/README.md results/2026-11-15/triage.jsonl results/2026-12-17/README.md
 skills/canitoolcall-diagnose/SKILL.md spec/ spec/README.md spec/README.md#badges spec/README.md#matrixjson

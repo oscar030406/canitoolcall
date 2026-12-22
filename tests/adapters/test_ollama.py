@@ -321,7 +321,7 @@ def test_core_sample_every_strategy(worker: Worker) -> None:
         assert _args(result) == want, sid
         assert result["content"] is None, sid
         # Observed: whether thinking keeps its leading "\n" depends on the token grouping
-        # (a whitespace-level split variance; see docs/DESIGN.md section 6).
+        # (a whitespace-level split variance).
         assert (result["reasoning_content"] or "").strip() == rec["expected"]["reasoning_content"], sid
 
 
