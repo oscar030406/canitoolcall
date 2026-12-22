@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `canitoolcall compare BASE HEAD` shows what changed between two runs, for example before an engine upgrade: regressed, lost, weaker, fixed, improved and gained cases, separately for streaming and non-streaming, with the scenario and the models affected. It exits 1 when a case regressed or lost its verdict (`--fail-on` changes that) and 2 when the runs cannot be compared reliably. `--engine`, `--family` and `--model` narrow it, and `--json` is for scripts. See [comparing versions](docs/comparing-versions.md).
+
 ## [0.4.0] - 2026-12-21
 
 Model-level evidence in lookup, the site and badges (direct or shared, with reason codes for unsupported cases and
