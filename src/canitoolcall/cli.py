@@ -1,6 +1,7 @@
-"""Command-line interface: ``canitoolcall {run,probe,matrix,lookup,mcp,validate,engines}``.
+"""Command-line interface: ``canitoolcall {run,compare,probe,matrix,lookup,mcp,validate,engines}``.
 
 * ``run --engine E``        offline suite: replay fixtures through engine E's parsers
+* ``compare BASE HEAD``    what changed between two runs, e.g. before an engine upgrade
 * ``probe --base-url --model``  live check of an OpenAI-compatible endpoint
 * ``matrix``               build the static matrix site from ``results/*.json``
 * ``lookup NAME``          does family or model NAME parse on an engine? (reads matrix.json)
@@ -8,8 +9,9 @@
 * ``validate [PATH...]``   validate fixtures and family.json against the spec
 * ``engines``              list known engines and the interpreter each would use
 
-Exit codes: 0 success; 1 conformance failures (run/probe) or invalid fixtures
-(validate); 2 usage or harness error.
+Exit codes: 0 success; 1 conformance failures (run/probe), breaking changes
+(compare) or invalid fixtures (validate); 2 usage or harness error, or runs that
+cannot be compared.
 """
 
 from __future__ import annotations
@@ -99,6 +101,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="engine source track to record (default: release if the engine is its adapter's pin, else unknown "
         "unless the version is a .dev build); use development for PR overlays and unreleased source",
     )
+
+    cp = sub.add_parser("compare", help="what changed between two runs, e.g. before an engine upgrade")
+    cp.add_argument("base", type=Path, help="results file (.json or .json.gz) or directory from before")
+    cp.add_argument("head", type=Path, help="results file or directory from after; directories are paired by engine")
+    cp.add_argument("--engine", action="append", default=[], metavar="ENGINE", help="only this engine (repeatable)")
+    cp.add_argument("--family", action="append", default=[], metavar="SLUG", help="only this family (repeatable)")
+    cp.add_argument(
+        "--model", action="append", default=[], metavar="REPO", help="only fixtures listing this model (repeatable)"
+    )
+    cp.add_argument(
+        "--fail-on",
+        choices=("breaking", "any", "never"),
+        default="breaking",
+        help="exit 1 when a fixture regressed or lost its verdict (breaking, the default), on any change, or never",
+    )
+    cp.add_argument("--json", action="store_true", help="print the comparison as JSON")
 
     pr = sub.add_parser("probe", help="check a live OpenAI-compatible endpoint")
     pr.add_argument(
@@ -321,6 +339,24 @@ def cmd_run(args: argparse.Namespace) -> int:
     return EXIT_FAILURES if totals["fail"] or totals["error"] else EXIT_OK
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    from canitoolcall.adapters import engine_name
+    from canitoolcall.compare import compare_runs, load_runs, pair_runs, render_text, report
+
+    try:
+        engines = {engine_name(e) or e for e in args.engine}
+        pairs = pair_runs(load_runs(args.base), load_runs(args.head), engines)
+        found = [compare_runs(b, h, families=args.family, models=args.model) for b, h in pairs]
+    except (OSError, ValueError) as e:
+        print(f"canitoolcall compare: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(
+        json.dumps(report(found), indent=2, ensure_ascii=False) if args.json else "\n\n".join(map(render_text, found))
+    )
+    failed = {"breaking": any(c.breaking for c in found), "any": any(c.changes for c in found), "never": False}
+    return EXIT_FAILURES if failed[args.fail_on] else EXIT_OK
+
+
 def cmd_probe(args: argparse.Namespace) -> int:
     import os
 
@@ -477,6 +513,7 @@ def cmd_engines(args: argparse.Namespace) -> int:
 
 COMMANDS = {
     "run": cmd_run,
+    "compare": cmd_compare,
     "probe": cmd_probe,
     "matrix": cmd_matrix,
     "lookup": cmd_lookup,

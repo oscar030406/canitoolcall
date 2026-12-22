@@ -331,34 +331,46 @@ def _data_name(path: Path) -> str:
     return path.name[: -len(".gz")] if path.name.endswith(".gz") else path.name
 
 
+def load_results_file(path: Path) -> RunResults:
+    """Load and schema-check one ``*.json`` / ``*.json.gz`` results file.
+
+    Raises ``ValueError`` naming the file for anything that is not a valid results file.
+    """
+    import jsonschema  # lazy: the main env has it; engine venvs never import this module
+
+    schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
+    return _load_run(path, jsonschema.Draft202012Validator(schema))
+
+
+def _load_run(path: Path, validator: Any) -> RunResults:
+    try:
+        data = json.loads(read_results_text(path))
+    except (json.JSONDecodeError, OSError, EOFError) as e:
+        raise ValueError(f"{path}: invalid JSON: {e}") from e
+    errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
+    if errors:
+        first = errors[0]
+        more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+        raise ValueError(f"{path}: not a valid results file: {first.json_path}: {first.message}{more}")
+    try:
+        return RunResults.from_dict(data)
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError(f"{path}: {e}") from e
+
+
 def load_results(results_dir: Path) -> list[RunResults]:
     """Load and schema-check every ``*.json`` / ``*.json.gz`` in ``results_dir``.
 
     Raises ``FileNotFoundError`` if the directory does not exist, and
     ``ValueError`` naming the file for anything that is not a valid results file.
     """
-    import jsonschema  # lazy: the main env has it; engine venvs never import this module
+    import jsonschema  # lazy, as above
 
     if not results_dir.is_dir():
         raise FileNotFoundError(f"results directory {results_dir} does not exist")
     schema = json.loads((spec_dir() / "results.schema.json").read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
-    runs: list[RunResults] = []
-    for path in results_files(results_dir):
-        try:
-            data = json.loads(read_results_text(path))
-        except (json.JSONDecodeError, OSError, EOFError) as e:
-            raise ValueError(f"{path}: invalid JSON: {e}") from e
-        errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
-        if errors:
-            first = errors[0]
-            more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
-            raise ValueError(f"{path}: not a valid results file: {first.json_path}: {first.message}{more}")
-        try:
-            runs.append(RunResults.from_dict(data))
-        except (KeyError, TypeError, ValueError) as e:
-            raise ValueError(f"{path}: {e}") from e
-    return runs
+    return [_load_run(path, validator) for path in results_files(results_dir)]
 
 
 # --------------------------------------------------------------------------- drill-down views

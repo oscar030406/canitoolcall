@@ -1,6 +1,6 @@
 # MCP Registry release check
 
-[server.json](mcp-registry/server.json) is staged for **0.4.0**. `--lookup-only` needs 0.4.0 or later (0.3.0 lacks it). For use from a checkout, see [agent client setup](agent-clients.md). Nothing in the build or tests submits this listing.
+[server.json](mcp-registry/server.json) was published to the Registry as `io.github.redd34/canitoolcall` **0.4.0** on 2026-12-22 (status `active`). `--lookup-only` needs 0.4.0 or later (0.3.0 lacks it). For use from a checkout, see [agent client setup](agent-clients.md). Nothing in the build or tests submits this listing.
 
 ## What a client should run
 

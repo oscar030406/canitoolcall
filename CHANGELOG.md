@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - New engine `vllm_rust`: the Rust frontend of vLLM 0.35.0 (`vllm-rs`), which has its own tool-call and reasoning parsers. The adapter starts the released binary and replays the output ids through its remote generation endpoint. Linux only.
+- `canitoolcall compare BASE HEAD` shows what changed between two runs, for example before an engine upgrade: regressed, lost, weaker, fixed, improved and gained cases, separately for streaming and non-streaming, with the scenario and the models affected. It exits 1 when a case regressed or lost its verdict (`--fail-on` changes that) and 2 when the runs cannot be compared reliably. `--engine`, `--family` and `--model` narrow it, and `--json` is for scripts. See [comparing versions](docs/comparing-versions.md).
+
+### Fixed
+
+- The SGLang adapter now selects `--reasoning-parser mistral` for `Ministral-3-{3B,8B,14B}-Reasoning` models, as it already did for Magistral, Medium-3.5 and Small-4 (finding `sglang-ministral3-reasoning-parser-not-selected`). The 2026-11-15 (SGLang 0.5.20) and 2026-12-17 (SGLang 1.0.0) SGLang results for the three Ministral-3-Reasoning fixtures reflect a harness configuration gap, not SGLang behaviour: no reasoning parser was selected, so `[THINK]…[/THINK]` stayed in `content`. SGLang's documentation does not name these models. The basis is that `MistralDetector` is SGLang's only `[THINK]` reasoning parser and SGLang's cookbooks use it for the other `[THINK]` Mistral models (see `docs/formats/mistral.md`). Full replay with SGLang 1.0.0, 2026-12-21, macOS arm64: only these three fixtures change. `mistral/llamacpp-ministral3-reasoning-call` and `mistral/llamacpp-ministral3-marker-in-reasoning` go from `fail` to `pass`. `mistral/llamacpp-ministral3-parallel` goes from `pass` to `fail`: this fixture requests thinking but has no `[THINK]` block, and SGLang 1.0.0's `MistralDetector` forces reasoning when reasoning is on, so the whole reply, tool calls included, lands in `reasoning_content` (open upstream fix: sgl-project/sglang#55179). Totals go from pass 310 / fail 152 to pass 311 / fail 151. The committed snapshots are not regenerated.
 
 ## [0.4.0] - 2026-12-21
 
