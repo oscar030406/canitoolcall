@@ -33,7 +33,12 @@ ENGINES: dict[str, str] = {
 }
 """Engine name -> ``module:Class``. Core-owned; adapter builders never edit it."""
 
-ENGINE_ALIASES: dict[str, str] = {"mlx": "mlx_lm", "hf": "transformers", "huggingface": "transformers"}
+ENGINE_ALIASES: dict[str, str] = {
+    "mlx": "mlx_lm",
+    "hf": "transformers",
+    "huggingface": "transformers",
+    "vllmrs": "vllm_rust",
+}
 """Common names (lowercase, punctuation removed) that are not just a respelling of a registry name."""
 
 

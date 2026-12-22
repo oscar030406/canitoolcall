@@ -6,12 +6,17 @@ The ``engine("vllm_rust")`` tests need ``.venvs/vllm_rust`` from
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from canitoolcall.adapters.base import ReplayInput
-from canitoolcall.adapters.vllm_rust import VllmRustAdapter
+from canitoolcall.adapters.vllm_rust import VllmRustAdapter, template_info
 from canitoolcall.runner import RunConfig, run
 
 ONE_CALL_PER_FAMILY = (
@@ -45,6 +50,33 @@ def test_supports(family: str, model: str, supported: bool) -> None:
     support = VllmRustAdapter().supports(family, model)
     assert support.supported is supported
     assert supported or (support.reason and support.code)
+
+
+def test_template_info_reads_what_the_server_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def info(renderer: str, *lines: str) -> dict[str, Any]:
+        loaded = f'INFO loaded chat backend with Hugging Face model files model_id="x/y" renderer={renderer}'
+        return template_info("\n".join([*lines, loaded]), "x/y", "abc")
+
+    def sha256(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    assert info("harmony") == {"renderer": "harmony", "source": "built into vllm-rs (no Jinja template)"}
+
+    jinja = tmp_path / "chat_template.jinja"
+    jinja.write_text("dedicated\n", encoding="utf-8")
+    dedicated = f"INFO loaded dedicated chat template file, overriding tokenizer_config chat_template path={jinja}"
+    assert info("hf", dedicated) == {"renderer": "hf", "source": jinja.name, "sha256": sha256("dedicated\n")}
+
+    config = tmp_path / "tokenizer_config.json"
+    hub = SimpleNamespace(hf_hub_download=lambda repo, name, revision: str(config))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    named = [{"name": "default", "template": "plain"}, {"name": "tool_use", "template": "tools"}]
+    for chat_template, used in (("plain", "plain"), (named, "tools"), (named[:1], "plain")):
+        config.write_text(json.dumps({"chat_template": chat_template}), encoding="utf-8")
+        assert info("hf") == {"renderer": "hf", "source": config.name, "sha256": sha256(used)}
+
+    with pytest.raises(RuntimeError, match="did not log its renderer"):
+        template_info("INFO something else", "x/y", "abc")
 
 
 class FakeFrontend:

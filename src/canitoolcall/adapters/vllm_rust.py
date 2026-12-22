@@ -17,6 +17,7 @@ parsers. The ``vllm-rs`` binary comes from the pinned vLLM wheel in
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import importlib.metadata
 import json
@@ -52,7 +53,31 @@ UNSUPPORTED = {
     ),
 }
 
+VLLM_COMMIT = "4cc0dd4cb95e7cbe783e2532778520cfda95b914"  # tag v0.35.0
+
 STARTUP_TIMEOUT_SECS = 180
+
+
+def template_info(log: str, repo: str, revision: str) -> dict[str, Any]:
+    """The renderer ``vllm-rs`` picked and the chat template it read, from its startup log."""
+    renderer = re.search(r"loaded chat backend .* renderer=(\S+)", log)
+    if renderer is None:
+        raise RuntimeError(f"vllm-rs did not log its renderer: {log[-800:]}")
+    if renderer[1] != "hf":
+        return {"renderer": renderer[1], "source": "built into vllm-rs (no Jinja template)"}
+    if dedicated := re.search(r"loaded dedicated chat template file.* path=(.+)", log):
+        file = Path(dedicated[1])
+    else:
+        from huggingface_hub import hf_hub_download  # type: ignore[import-not-found]
+
+        file = Path(hf_hub_download(repo, "tokenizer_config.json", revision=revision))
+    template = file.read_text(encoding="utf-8")
+    if file.suffix == ".json":
+        template = json.loads(template)["chat_template"]
+    if isinstance(template, list):  # named templates: requests with tools use "tool_use"
+        named = {t["name"]: t["template"] for t in template}
+        template = named.get("tool_use") or named["default"]
+    return {"renderer": "hf", "source": file.name, "sha256": hashlib.sha256(template.encode()).hexdigest()}
 
 
 class ReplayEngine:
@@ -123,6 +148,7 @@ class Frontend:
                 self.close()
                 raise RuntimeError(f"vllm-rs did not start: {tail}")
             time.sleep(0.05)
+        self.startup_log = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(errors="replace"))
 
     def _ready(self) -> bool:
         try:
@@ -158,12 +184,19 @@ class VllmRustAdapter(Adapter):
         self._engine: ReplayEngine | None = None
         self._frontend: Frontend | None = None
         self._argv: list[str] = []
+        self._template: dict[str, Any] = {}
 
     def version(self) -> str:
         try:
             return importlib.metadata.version("vllm")
         except importlib.metadata.PackageNotFoundError as e:
             raise AdapterUnavailable("vllm is not installed; run scripts/engines/vllm_rust.sh") from e
+
+    def commit(self) -> str | None:
+        return VLLM_COMMIT if self.version() == self.pinned_version else None
+
+    def engine_details(self) -> dict[str, Any]:
+        return {dist: importlib.metadata.version(dist) for dist in ("grpcio", "protobuf", "huggingface-hub")}
 
     def supports(self, family: str, model: str) -> Support:
         rule = resolve_parsers(family, model)
@@ -198,13 +231,16 @@ class VllmRustAdapter(Adapter):
             url = f"http://127.0.0.1:{self._engine.port}"
             self._frontend = Frontend([str(binary), "serve", *argv, "--remote-generation-url", url])
             self._argv = argv
+            self._template = template_info(self._frontend.startup_log, repo, revision)
         return self._engine, self._frontend
 
     @staticmethod
     def _stop_token(raw: ReplayInput, frontend: Frontend) -> int | None:
-        if raw.finished_by_length or raw.text.endswith("<|end|>"):  # <|end|> closes a Harmony message, not the turn
+        if raw.finished_by_length:
             return None
         if raw.family == "gpt-oss":
+            if raw.text.endswith("<|end|>"):  # closes a Harmony message, not the turn
+                return None
             token = harmony_stop_token(raw.text)
         elif raw.stop_tokens:
             token = raw.stop_tokens[0]
@@ -222,7 +258,7 @@ class VllmRustAdapter(Adapter):
         _, frontend = self._serve(raw)
         return {
             "serve_args": self._argv,
-            "template": "the repo's own, at --revision",
+            "template": self._template,
             "chat_template_kwargs": chat_template_kwargs_for(raw.thinking),
             "stop_token": self._stop_token(raw, frontend),
         }

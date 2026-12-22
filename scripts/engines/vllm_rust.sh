@@ -4,7 +4,16 @@
 # Installs the pinned vLLM wheel without its dependencies. The adapter only runs
 # the vllm-rs binary in it and stands in for the engine over gRPC, so neither
 # torch nor a model is needed.
+#
+# Exit codes: 0 ready; 3 this platform cannot run the engine, and no venv is
+# created; anything else is a setup failure.
 set -euo pipefail
+
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "vllm_rust: not set up: Linux only (vLLM publishes no $(uname -s) wheel)" >&2
+  exit 3
+fi
+command -v setpriv >/dev/null || { echo "vllm_rust: not set up: setpriv (util-linux) is required" >&2; exit 3; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="$ROOT/.venvs/vllm_rust/bin/python"
@@ -18,7 +27,7 @@ vllm==$VLLM_VERSION \
   --hash=sha256:c83a6cbd23f42e80015d7952c68addc8c4d5605fe13f8374c48d927024ddfe4c \
   --hash=sha256:c1d271311e83a8272ef2b596f28f1145599dde26acdcc38046bb306fc762475b
 EOF
-uv pip install -q -p "$PY" grpcio-tools==1.86.1
+uv pip install -q -p "$PY" grpcio-tools==1.86.1 grpcio==1.86.1 protobuf==7.37.0 huggingface-hub==1.33.0
 
 PROTO="$(mktemp -d)"
 trap 'rm -rf "$PROTO"' EXIT
