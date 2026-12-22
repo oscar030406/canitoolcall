@@ -26,6 +26,7 @@ Alternatively, install with `pip install canitoolcall` and run the same command 
 
 - **Using an agent?** Start the [stdio MCP server](#mcp-setup) with `uvx --from 'canitoolcall[mcp]' canitoolcall mcp`.
 - **Running your own server?** [Probe it](#probe-a-live-server) with `uvx canitoolcall probe --base-url http://localhost:11434/v1 --model qwen3:8b` for a local Ollama installation serving that model. This sends real requests.
+- **Upgrading an engine?** From a checkout, [compare two versions](docs/comparing-versions.md) with `canitoolcall compare BASE HEAD`. It lists the cases that regressed and exits 1 if there are any.
 - **Maintaining an engine?** [Run fixtures in pytest](#for-engine-maintainers-vendor-the-fixtures) or [check a running server in CI](docs/github-action.md).
 
 ## Why this exists
