@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from canitoolcall.adapters import vllm_rust
 from canitoolcall.adapters.base import ReplayInput
 from canitoolcall.adapters.vllm_rust import VllmRustAdapter, template_info
 from canitoolcall.runner import RunConfig, run
@@ -99,6 +100,41 @@ def test_stop_token_errors_name_the_token(stop_tokens: tuple[str, ...], frontend
     raw = ReplayInput("f", "family", "x/y", "text", stop_tokens=stop_tokens)
     with pytest.raises((ValueError, RuntimeError), match=error):
         VllmRustAdapter._stop_token(raw, frontend)
+
+
+def test_server_is_not_kept_when_its_template_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Otherwise later fixtures replay on it with another model's template record."""
+    closed: list[str] = []
+
+    class Server:
+        def __init__(self, argv: list[str]) -> None:
+            self.startup_log = argv[2]  # the model
+
+        def close(self) -> None:
+            closed.append(self.startup_log)
+
+    def info(log: str, repo: str, revision: str) -> dict[str, Any]:
+        if repo.endswith("bad"):
+            raise RuntimeError("no template")
+        return {"source": repo}
+
+    monkeypatch.setattr(vllm_rust, "Frontend", Server)
+    monkeypatch.setattr(vllm_rust, "template_info", info)
+    monkeypatch.setattr(
+        vllm_rust.importlib.metadata, "distribution", lambda name: SimpleNamespace(locate_file=lambda path: path)
+    )
+    adapter = VllmRustAdapter()
+    monkeypatch.setattr(adapter, "_engine", SimpleNamespace(port=1))
+    good, bad = (ReplayInput("f", "qwen3-hermes", f"Qwen/{m}", "text") for m in ("Qwen3-good", "Qwen3-bad"))
+
+    _, first = adapter._serve(good)
+    assert adapter._serve(good)[1] is first
+    for _ in range(2):  # every fixture of the model reports the error, not only the first
+        with pytest.raises(RuntimeError, match="no template"):
+            adapter._serve(bad)
+    assert adapter._serve(good)[1].startup_log == good.model
+    assert adapter._template == {"source": good.model}
+    assert closed == [good.model, bad.model, bad.model]
 
 
 class FakeEngine:

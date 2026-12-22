@@ -229,9 +229,13 @@ class VllmRustAdapter(Adapter):
                 self._frontend = None
             binary = importlib.metadata.distribution("vllm").locate_file("vllm/vllm-rs")
             url = f"http://127.0.0.1:{self._engine.port}"
-            self._frontend = Frontend([str(binary), "serve", *argv, "--remote-generation-url", url])
-            self._argv = argv
-            self._template = template_info(self._frontend.startup_log, repo, revision)
+            frontend = Frontend([str(binary), "serve", *argv, "--remote-generation-url", url])
+            try:
+                self._template = template_info(frontend.startup_log, repo, revision)
+            except BaseException:
+                frontend.close()
+                raise
+            self._frontend, self._argv = frontend, argv
         return self._engine, self._frontend
 
     @staticmethod
