@@ -35,7 +35,7 @@ The same model can call tools correctly on one server and break on another. The 
 
 ```mermaid
 flowchart LR
-    M["Model<br/>writes raw text with<br/>format markers"] --> P["Inference engine's<br/>tool-call parser<br/>(vLLM, SGLang, llama.cpp,<br/>Ollama, transformers, mlx-lm)"]
+    M["Model<br/>writes raw text with<br/>format markers"] --> P["Inference engine's<br/>tool-call parser<br/>(vLLM, vLLM Rust, SGLang, llama.cpp,<br/>Ollama, transformers, mlx-lm)"]
     P --> R["OpenAI-style response<br/>tool_calls · content ·<br/>reasoning_content"]
     R --> A["Your app or agent"]
     C(["CanIToolCall"]) -. "tests this step,<br/>offline" .-> P
@@ -94,7 +94,7 @@ flowchart TB
     F["Fixture (588 total, each with provenance)<br/>raw output · token ids · tools · expected parse"]
     F --> N["Parse once,<br/>non-streaming"]
     F --> K["Stream it, split 8 ways<br/>one · special · token · 5 seeded random"]
-    N --> P["Each engine's own parser code<br/>vLLM · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
+    N --> P["Each engine's own parser code<br/>vLLM · vLLM Rust · SGLang · llama.cpp · Ollama · transformers · mlx-lm<br/>pinned versions · offline · no GPU · no weights"]
     K --> P
     P --> CH["8 checks<br/>expected match · graceful errors · stream = non-stream<br/>split invariance · no marker leakage<br/>valid JSON · schema · call order"]
     CH --> RS["Results JSON per engine"]
@@ -261,6 +261,7 @@ A case gets the worst status over its checks: `fail` > `error` > `soft pass` > `
   | Engine | Version |
   |---|---|
   | vLLM | 0.35.0 |
+  | vLLM Rust | 0.35.0 (Linux only; not in the committed snapshot yet) |
   | SGLang | 1.0.0 |
   | llama.cpp | `a25c9865` |
   | HF transformers | 5.27.1 |

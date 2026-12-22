@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [vllm, sglang, llamacpp, transformers, ollama, mlx_lm]
+        engine: [vllm, vllm_rust, sglang, llamacpp, transformers, ollama, mlx_lm]
     env:
       ENGINE: ${{ matrix.engine }}
     steps:

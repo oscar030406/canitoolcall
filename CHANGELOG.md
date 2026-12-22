@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- New engine `vllm_rust`: the Rust frontend of vLLM 0.35.0 (`vllm-rs`), which has its own tool-call and reasoning parsers. The adapter starts the released binary and replays the output ids through its remote generation endpoint. Linux only.
 - `canitoolcall compare BASE HEAD` shows what changed between two runs, for example before an engine upgrade: regressed, lost, weaker, fixed, improved and gained cases, separately for streaming and non-streaming, with the scenario and the models affected. It exits 1 when a case regressed or lost its verdict (`--fail-on` changes that) and 2 when the runs cannot be compared reliably. `--engine`, `--family` and `--model` narrow it, and `--json` is for scripts. See [comparing versions](docs/comparing-versions.md).
 
 ### Fixed

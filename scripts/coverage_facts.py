@@ -37,6 +37,7 @@ COMMAND = "uv run python scripts/coverage_facts.py"
 SITE = "https://redd34.github.io/canitoolcall/"
 LABELS = {
     "vllm": "vLLM",
+    "vllm_rust": "vLLM Rust",
     "sglang": "SGLang",
     "llamacpp": "llama.cpp",
     "ollama": "Ollama",
